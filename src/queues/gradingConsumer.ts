@@ -88,6 +88,8 @@ export async function processGradingMessage(env: Env, message: GradingQueueMessa
     customModelId: message.customModelId,
     thinkingLevel: message.thinkingLevel,
     apiKey: message.apiKey,
+    jobId: message.jobId,
+    itemId: message.itemId,
   });
   if (!grade.success) {
     await setItemStatus(env, message.jobId, message.itemId, "processing", "failed", { error: grade.error, result: grade.raw ? { raw: grade.raw } : undefined });

@@ -442,8 +442,8 @@ describe('Phase 4 v2 grading-job security', () => {
     });
   });
 
-  it('grades homework when files cannot be downloaded by evaluating based on submitted file list', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+  it('does not grade from file names when no submitted file can be downloaded', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url.includes('get-presigned-url')) {
         return new Response('Not found', { status: 404 });
@@ -468,11 +468,12 @@ describe('Phase 4 v2 grading-job security', () => {
       }),
     }, currentEnv);
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(502);
     const body = await response.json();
     expect(body).toMatchObject({
-      success: true,
-      data: { score: 100, note: 'Học sinh nộp đầy đủ file theo yêu cầu' },
+      success: false,
+      error: { code: 'UPSTREAM_ERROR' },
     });
+    expect(fetchMock.mock.calls.some(([input]) => String(input instanceof Request ? input.url : input).includes('chat/completions'))).toBe(false);
   });
 });

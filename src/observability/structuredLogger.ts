@@ -12,6 +12,8 @@ const ALLOWED_FIELDS = new Set([
   "itemId",
   "fromStatus",
   "toStatus",
+  "fileExt",
+  "reason",
 ] as const);
 
 type AllowedField =
@@ -24,7 +26,9 @@ type AllowedField =
   | "jobId"
   | "itemId"
   | "fromStatus"
-  | "toStatus";
+  | "toStatus"
+  | "fileExt"
+  | "reason";
 
 export type StructuredLogFields = Partial<Record<AllowedField, string | number>>;
 

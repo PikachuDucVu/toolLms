@@ -13,6 +13,8 @@ import {
 import type { AppConfig, Env, HomeworkSubmission, LmsGraphqlResponse, SessionRecord } from "../types";
 import { getModelProvider, gradeHomeworkWithAi, resolveModelId } from "./aiClient";
 import { LmsClient, type LmsCallResult } from "./lmsClient";
+import { structuredLog } from "../observability/structuredLogger";
+import { bytesToDataUrl } from "./remoteFileContent";
 import { SCRATCH_PROJECT_EXTENSIONS, scratchArchiveToText } from "./scratchProject";
 
 const PRESIGNED_URL_API = "https://resources.mindx.edu.vn/api/v1/get-presigned-url";
@@ -22,6 +24,13 @@ const TEXT_EXTENSIONS = new Set([
   ".py", ".json", ".txt", ".md", ".xml", ".csv", ".yml", ".yaml", ".sql",
   ".java", ".c", ".cpp", ".cs", ".php", ".rb", ".go",
 ]);
+// Word documents: the body text plus the screenshots pasted into it are sent to the AI.
+const DOCX_EXTENSIONS = new Set([".docx"]);
+const MAX_DOCX_BYTES = 30 * 1024 * 1024;
+const MAX_DOCX_IMAGES = 4;
+const MAX_DOCX_IMAGE_BYTES = 2 * 1024 * 1024;
+const MAX_DOCX_IMAGE_TOTAL_BYTES = 6 * 1024 * 1024;
+const DOCX_IMAGE_TYPES = new Map([[".png", "image/png"], [".jpg", "image/jpeg"], [".jpeg", "image/jpeg"], [".gif", "image/gif"], [".webp", "image/webp"]]);
 // Archives we can crack open to read text/code inside (GameMaker export, plain zip)
 const ARCHIVE_EXTENSIONS = new Set([".yyz", ".zip"]);
 // Text-ish files worth extracting from inside an archive. Note: GameMaker .yy files are pure
@@ -120,10 +129,42 @@ export async function batchMarkHomework(
   return { session: activeSession, results };
 }
 
+/** A submitted file that could not be turned into something the AI can read; the message says why. */
+export class AttachmentReadError extends Error {}
+
+async function downloadAttachment(fileKey: string): Promise<Response> {
+  let url: string;
+  try {
+    url = await getDownloadUrl(fileKey);
+  } catch {
+    throw new AttachmentReadError("không lấy được link tải tệp");
+  }
+  let response: Response;
+  try {
+    response = await fetch(url);
+  } catch {
+    throw new AttachmentReadError("tải tệp thất bại (lỗi mạng)");
+  }
+  if (!response.ok) throw new AttachmentReadError(`tải tệp thất bại (HTTP ${response.status})`);
+  return response;
+}
+
+async function downloadAttachmentBytes(fileKey: string, maxBytes: number): Promise<Uint8Array> {
+  const response = await downloadAttachment(fileKey);
+  const declared = Number(response.headers.get("Content-Length") || 0);
+  if (declared > maxBytes) throw new AttachmentReadError(`tệp quá lớn (${formatMegabytes(declared)})`);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength > maxBytes) throw new AttachmentReadError(`tệp quá lớn (${formatMegabytes(bytes.byteLength)})`);
+  if (!bytes.byteLength) throw new AttachmentReadError("tệp rỗng");
+  return bytes;
+}
+
+function formatMegabytes(bytes: number): string {
+  return `${(bytes / 1024 / 1024).toFixed(1)}MB`;
+}
+
 export async function getTextFileContent(fileKey: string): Promise<string> {
-  const url = await getDownloadUrl(fileKey);
-  const response = await fetch(url);
-  if (!response.ok) throw new Error("Download failed");
+  const response = await downloadAttachment(fileKey);
   const text = await response.text();
   return text.length > MAX_TEXT_FILE_CHARS ? `${text.slice(0, MAX_TEXT_FILE_CHARS)}\n... (nội dung bị cắt bớt)` : text;
 }
@@ -136,11 +177,7 @@ function innerExtensionOf(path: string): string {
 
 // Download an archive (.yyz/.zip) and extract the text/code files inside as prompt-ready entries.
 export async function extractArchiveTextFiles(fileKey: string): Promise<Array<{ name: string; content: string }>> {
-  const url = await getDownloadUrl(fileKey);
-  const response = await fetch(url);
-  if (!response.ok) throw new Error("Download failed");
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength > MAX_ARCHIVE_BYTES) throw new Error("Archive too large");
+  const bytes = await downloadAttachmentBytes(fileKey, MAX_ARCHIVE_BYTES);
   const entries = unzipSync(bytes, {
     filter: (file) => ARCHIVE_TEXT_EXTENSIONS.has(innerExtensionOf(file.name)) && !file.name.endsWith("/"),
   });
@@ -166,12 +203,57 @@ export async function extractArchiveTextFiles(fileKey: string): Promise<Array<{ 
 
 // Download a Scratch project (.sb3/.sprite3) and render its blocks as readable pseudo-code.
 export async function extractScratchProjectText(fileKey: string): Promise<string | null> {
-  const url = await getDownloadUrl(fileKey);
-  const response = await fetch(url);
-  if (!response.ok) throw new Error("Download failed");
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength > MAX_SCRATCH_BYTES) throw new Error("Scratch project too large");
+  const bytes = await downloadAttachmentBytes(fileKey, MAX_SCRATCH_BYTES);
   return scratchArchiveToText(bytes);
+}
+
+// Download a Word document and return its body text plus the first few embedded images.
+export async function extractDocxContent(fileKey: string): Promise<{ text: string; imageUrls: string[] }> {
+  return docxToContent(await downloadAttachmentBytes(fileKey, MAX_DOCX_BYTES));
+}
+
+export function docxToContent(bytes: Uint8Array): { text: string; imageUrls: string[] } {
+  const entries = unzipSync(bytes, {
+    filter: (file) => file.name === "word/document.xml"
+      || (file.name.startsWith("word/media/") && DOCX_IMAGE_TYPES.has(innerExtensionOf(file.name)) && file.originalSize <= MAX_DOCX_IMAGE_BYTES),
+  });
+  const document = entries["word/document.xml"];
+  if (!document) throw new AttachmentReadError("không phải tệp Word hợp lệ");
+  const text = docxXmlToText(new TextDecoder().decode(document));
+  const imageUrls: string[] = [];
+  let budget = MAX_DOCX_IMAGE_TOTAL_BYTES;
+  const media = Object.keys(entries).filter((name) => name.startsWith("word/media/")).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  for (const name of media) {
+    if (imageUrls.length >= MAX_DOCX_IMAGES) break;
+    const image = entries[name];
+    if (image.byteLength > budget) continue;
+    budget -= image.byteLength;
+    imageUrls.push(bytesToDataUrl(image, DOCX_IMAGE_TYPES.get(innerExtensionOf(name)) || "image/png"));
+  }
+  return { text: text.length > MAX_TEXT_FILE_CHARS ? `${text.slice(0, MAX_TEXT_FILE_CHARS)}\n... (nội dung bị cắt bớt)` : text, imageUrls };
+}
+
+function docxXmlToText(xml: string): string {
+  return xml
+    .replace(/<w:tab\/>/g, "\t")
+    .replace(/<w:(?:br|cr)\/>/g, "\n")
+    .replace(/<\/w:p>/g, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
+    .replace(/&amp;/g, "&")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function readFailureReason(error: unknown): string {
+  if (error instanceof AttachmentReadError) return error.message;
+  if (error instanceof SyntaxError) return "nội dung bên trong tệp bị hỏng";
+  return "tệp hỏng hoặc không giải nén được";
 }
 
 export async function aiGradeHomework(
@@ -185,50 +267,58 @@ export async function aiGradeHomework(
     customModelId?: string;
     thinkingLevel?: string;
     apiKey?: string;
+    /** Only used to tag logs when grading runs inside a queue job. */
+    jobId?: string;
+    itemId?: string;
   },
 ): Promise<{ success: true; score: number; note: string } | { success: false; error: string; raw?: string }> {
   if (!input.attachments.length) return { success: false, error: "Không có tệp đính kèm để chấm" };
   const imageUrls: string[] = [];
   const textFiles: Array<{ name: string; content: string }> = [];
-  const otherFiles: string[] = [];
+  const unreadable: Array<{ name: string; reason: string }> = [];
+  const failed = (name: string, ext: string, reason: string) => {
+    unreadable.push({ name, reason });
+    structuredLog("info", { category: "homework_attachment_unreadable", jobId: input.jobId, itemId: input.itemId, fileExt: ext || "(none)", reason });
+  };
   for (const attachment of input.attachments) {
     const ext = extensionOf(attachment);
     const name = attachment.split("/").at(-1) || attachment;
-    if (IMAGE_EXTENSIONS.has(ext)) {
-      try {
-        imageUrls.push(await getDownloadUrl(attachment));
-      } catch {
-        continue;
-      }
-    } else if (TEXT_EXTENSIONS.has(ext)) {
-      try {
+    try {
+      if (IMAGE_EXTENSIONS.has(ext)) {
+        try {
+          imageUrls.push(await getDownloadUrl(attachment));
+        } catch {
+          throw new AttachmentReadError("không lấy được link tải tệp");
+        }
+      } else if (TEXT_EXTENSIONS.has(ext)) {
         textFiles.push({ name, content: await getTextFileContent(attachment) });
-      } catch {
-        otherFiles.push(name);
-      }
-    } else if (SCRATCH_PROJECT_EXTENSIONS.has(ext)) {
-      try {
+      } else if (SCRATCH_PROJECT_EXTENSIONS.has(ext)) {
         const content = await extractScratchProjectText(attachment);
-        if (content) textFiles.push({ name, content });
-        else otherFiles.push(name);
-      } catch {
-        otherFiles.push(name);
-      }
-    } else if (ARCHIVE_EXTENSIONS.has(ext)) {
-      try {
+        if (!content) throw new AttachmentReadError("không tìm thấy khối lệnh Scratch trong tệp");
+        textFiles.push({ name, content });
+      } else if (DOCX_EXTENSIONS.has(ext)) {
+        const docx = await extractDocxContent(attachment);
+        if (!docx.text && !docx.imageUrls.length) throw new AttachmentReadError("tệp Word không có chữ hay hình ảnh");
+        if (docx.text) textFiles.push({ name, content: docx.text });
+        imageUrls.push(...docx.imageUrls);
+      } else if (ARCHIVE_EXTENSIONS.has(ext)) {
         const extracted = await extractArchiveTextFiles(attachment);
-        if (extracted.length) textFiles.push(...extracted);
-        else otherFiles.push(name);
-      } catch {
-        otherFiles.push(name);
+        if (!extracted.length) throw new AttachmentReadError("không có tệp code nào trong tệp nén");
+        textFiles.push(...extracted);
+      } else {
+        throw new AttachmentReadError(`định dạng ${ext || "không rõ"} chưa hỗ trợ đọc`);
       }
-    } else {
-      otherFiles.push(name);
+    } catch (error) {
+      failed(name, ext, readFailureReason(error));
     }
   }
-  if (!imageUrls.length && !textFiles.length && !otherFiles.length) {
-    return { success: false, error: "Không có tệp đính kèm để chấm" };
+  // Grading from file names alone produced made-up scores (even 0) that were then sent to the
+  // LMS, so a submission with nothing readable fails and is left for the teacher to grade by hand.
+  if (!imageUrls.length && !textFiles.length) {
+    const detail = unreadable.map((item) => `${item.name}: ${item.reason}`).join("; ");
+    return { success: false, error: `Không đọc được nội dung tệp nộp (${detail}). Cần chấm tay.`.slice(0, 1_900) };
   }
+  const otherFiles = unreadable.map((item) => item.name);
   return gradeHomeworkWithAi(env, config, { ...input, imageUrls, textFiles, otherFiles });
 }
 
