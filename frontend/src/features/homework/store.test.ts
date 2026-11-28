@@ -13,7 +13,7 @@ beforeEach(() => useHomeworkStore.getState().reset());
 
 describe('homework workflow store and selectors', () => {
   it('starts with the exact legacy filters and batch score', () => {
-    expect(useHomeworkStore.getState()).toMatchObject({ classId: '', lessonId: '', status: 'SUBMITTED', batchScore: '100', activeJobId: null });
+    expect(useHomeworkStore.getState()).toMatchObject({ classId: '', lessonId: '', status: 'SUBMITTED', batchScore: '100', batchRetryScopes: new Map() });
   });
 
   it('refreshes untouched server defaults while preserving teacher and individual-AI drafts', () => {
@@ -82,9 +82,9 @@ describe('homework workflow store and selectors', () => {
 
   it('keeps a frozen non-secret retry scope separate from the job DTO', () => {
     const scope = { classId: 'class-1', submissions: [submission('one', 'SUBMITTED')], students: [], lessons: [], modelId: 'gpt-5.4', customModelId: '', thinkingLevel: 'high' as const };
-    useHomeworkStore.getState().startJob('job-1', scope);
-    expect(useHomeworkStore.getState().activeJobId).toBe('job-1');
-    expect(useHomeworkStore.getState().frozenRetryScope).toEqual(scope);
-    expect(useHomeworkStore.getState().frozenRetryScope).not.toHaveProperty('apiKey');
+    useHomeworkStore.getState().rememberBatchScope('job-1', scope);
+    useHomeworkStore.getState().setClassId('class-2');
+    expect(useHomeworkStore.getState().batchRetryScopes.get('job-1')).toEqual(scope);
+    expect(useHomeworkStore.getState().batchRetryScopes.get('job-1')).not.toHaveProperty('apiKey');
   });
 });

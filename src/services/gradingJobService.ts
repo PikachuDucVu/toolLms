@@ -132,16 +132,28 @@ export async function getOwnedGradingJob(env: Env, jobId: string, ownerEmail: st
 const JOB_LIST_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /** Active jobs plus anything from the last day, so the queue survives reloads and navigation. */
-export async function listOwnedGradingJobs(env: Env, ownerEmail: string, classId: string): Promise<GradingJobWithItems[]> {
+export async function listOwnedGradingJobs(env: Env, ownerEmail: string, classId?: string): Promise<GradingJobWithItems[]> {
   const since = new Date(Date.now() - JOB_LIST_WINDOW_MS).toISOString();
-  const rows = await env.DB.prepare(
-    "SELECT * FROM grading_jobs WHERE owner_email = ? AND class_id = ? AND (status IN ('queued', 'running') OR created_at >= ?) ORDER BY created_at DESC LIMIT ?",
-  ).bind(ownerEmail, classId, since, GRADING_JOB_LIST_MAX).all<Record<string, unknown>>();
+  const rows = await (classId === undefined
+    ? env.DB.prepare(`WITH owned_batches AS (
+        SELECT * FROM grading_jobs WHERE owner_email = ? AND kind NOT IN ('single', 'single_submit')
+      ), recent_finished AS (
+        SELECT * FROM owned_batches WHERE status IN ('completed', 'cancelled') AND updated_at >= ?
+        ORDER BY updated_at DESC, id DESC LIMIT ?
+      )
+      SELECT * FROM owned_batches WHERE status IN ('queued', 'running')
+      UNION ALL SELECT * FROM recent_finished
+      ORDER BY created_at ASC, id ASC`)
+      .bind(ownerEmail, since, GRADING_JOB_LIST_MAX)
+    : env.DB.prepare(`SELECT * FROM grading_jobs
+        WHERE owner_email = ? AND class_id = ? AND (status IN ('queued', 'running') OR created_at >= ?)
+        ORDER BY created_at DESC LIMIT ?`)
+      .bind(ownerEmail, classId, since, GRADING_JOB_LIST_MAX)
+  ).all<Record<string, unknown>>();
   const jobs = (rows.results ?? []).map(normalizeJob);
   if (jobs.length === 0) return [];
-  const placeholders = jobs.map(() => "?").join(", ");
-  const itemRows = await env.DB.prepare(`SELECT * FROM grading_job_items WHERE job_id IN (${placeholders}) ORDER BY created_at ASC`)
-    .bind(...jobs.map((job) => job.id)).all<Record<string, unknown>>();
+  const itemRows = await env.DB.prepare("SELECT * FROM grading_job_items WHERE job_id IN (SELECT value FROM json_each(?)) ORDER BY created_at ASC")
+    .bind(JSON.stringify(jobs.map((job) => job.id))).all<Record<string, unknown>>();
   const itemsByJob = new Map<string, GradingJobItem[]>();
   for (const row of itemRows.results ?? []) {
     const jobId = String(row.job_id || "");

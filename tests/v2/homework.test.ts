@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  BatchGradingQueueResponseSchema,
   ClassesResponseSchema,
   GradingJobCancelResponseSchema,
   GradingJobCreateResponseSchema,
@@ -198,6 +199,19 @@ describe('Phase 4 v2 classes/homework routes', () => {
     const reads = sqlCalls.filter((call) => call.sql.startsWith('SELECT * FROM grading_jobs') || call.sql.startsWith('SELECT * FROM homework_score_log'));
     expect(reads).toHaveLength(2);
     for (const read of reads) expect(read.values.slice(0, 2)).toEqual(['teacher-a@example.com', 'class-1']);
+  });
+
+  it('lists only the signed-in owner’s batch jobs across classes', async () => {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const currentEnv = env({ onSql: (sql, values) => calls.push({ sql, values }) });
+    const response = await request('/api/v2/homework/jobs/batch', {}, currentEnv);
+    expect(response.status).toBe(200);
+    expect(BatchGradingQueueResponseSchema.parse(await response.json()).data.jobs).toEqual([]);
+    expect(calls[0].sql).toContain("owner_email = ? AND kind NOT IN ('single', 'single_submit')");
+    expect(calls[0].sql).toContain("SELECT * FROM owned_batches WHERE status IN ('queued', 'running')");
+    expect(calls[0].sql).not.toContain('class_id = ?');
+    expect(calls[0].values[0]).toBe('teacher-a@example.com');
+    expect((await request('/api/v2/homework/jobs/batch', {}, env({ noSession: true }))).status).toBe(401);
   });
 
   it('does not issue a presigned-url fetch unless attachment membership is proven', async () => {

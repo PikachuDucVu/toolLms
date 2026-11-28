@@ -1,4 +1,4 @@
-import { getClasses, getGradingJob, getHomework, getScoreLog, listGradingJobs } from './api';
+import { getClasses, getHomework, getScoreLog, listBatchGradingJobs, listGradingJobs } from './api';
 
 export const homeworkClassesQuery = () => ({
   queryKey: ['homework', 'classes'] as const,
@@ -11,10 +11,9 @@ export const homeworkQuery = (classId: string) => ({
   enabled: Boolean(classId),
 });
 
-export const gradingJobQuery = (jobId: string) => ({
-  queryKey: ['homework', 'job', jobId] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) => getGradingJob(jobId, signal),
-  enabled: false,
+export const homeworkBatchQueueQuery = () => ({
+  queryKey: ['homework', 'batch-queue'] as const,
+  queryFn: ({ signal }: { signal: AbortSignal }) => listBatchGradingJobs(signal),
 });
 
 export const homeworkJobsQuery = (classId: string) => ({

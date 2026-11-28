@@ -1,10 +1,10 @@
 import {
+  BatchGradingQueueResponseSchema,
   ClassesResponseSchema,
   GradingJobCancelResponseSchema,
   GradingJobCreateRequestSchema,
   GradingJobCreateResponseSchema,
   GradingJobListResponseSchema,
-  GradingJobResponseSchema,
   GradingJobRetryRequestSchema,
   GradingJobRetryResponseSchema,
   HomeworkAiGradeRequestSchema,
@@ -57,12 +57,12 @@ export function listGradingJobs(classId: string, signal?: AbortSignal) {
   return apiRequest(`/api/v2/homework/jobs?${new URLSearchParams({ classId })}`, { schema: GradingJobListResponseSchema, signal });
 }
 
-export function getScoreLog(classId: string, signal?: AbortSignal) {
-  return apiRequest(`/api/v2/homework/score-log?${new URLSearchParams({ classId })}`, { schema: HomeworkScoreLogResponseSchema, signal });
+export function listBatchGradingJobs(signal?: AbortSignal) {
+  return apiRequest('/api/v2/homework/jobs/batch', { schema: BatchGradingQueueResponseSchema, signal });
 }
 
-export function getGradingJob(jobId: string, signal?: AbortSignal) {
-  return apiRequest(`/api/v2/homework/jobs/${encodeURIComponent(jobId)}`, { schema: GradingJobResponseSchema, signal });
+export function getScoreLog(classId: string, signal?: AbortSignal) {
+  return apiRequest(`/api/v2/homework/score-log?${new URLSearchParams({ classId })}`, { schema: HomeworkScoreLogResponseSchema, signal });
 }
 
 export function cancelGradingJob(jobId: string, signal?: AbortSignal) {

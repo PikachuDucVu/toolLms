@@ -210,6 +210,12 @@ v2HomeworkRoutes.get("/jobs", async (c) => {
   return v2Success(c, { jobs: await listOwnedGradingJobs(c.env, session.email, classId) });
 });
 
+v2HomeworkRoutes.get("/jobs/batch", async (c) => {
+  const session = await requireV2Session(c);
+  if (session instanceof Response) return session;
+  return v2Success(c, { jobs: await listOwnedGradingJobs(c.env, session.email) });
+});
+
 v2HomeworkRoutes.get("/score-log", async (c) => {
   const session = await requireV2Session(c);
   if (session instanceof Response) return session;

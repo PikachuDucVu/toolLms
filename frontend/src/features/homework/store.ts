@@ -15,8 +15,9 @@ interface HomeworkState {
   dirtyDraftIds: Set<string>;
   selectedIds: Set<string>;
   batchScore: string;
-  activeJobId: string | null;
-  frozenRetryScope: FrozenGradingScope | null;
+  batchEnqueues: Map<string, string[]>;
+  batchRetryScopes: Map<string, FrozenGradingScope>;
+  dismissedBatchJobs: Set<string>;
   setClassId: (classId: string) => void;
   setLessonId: (lessonId: string) => void;
   setStatus: (status: HomeworkStatusFilter) => void;
@@ -29,8 +30,10 @@ interface HomeworkState {
   selectOnly: (ids: string[]) => void;
   clearSelection: () => void;
   setBatchScore: (score: string) => void;
-  startJob: (jobId: string, scope: FrozenGradingScope) => void;
-  clearJob: () => void;
+  reserveBatchEnqueue: (classId: string, ids: string[]) => boolean;
+  releaseBatchEnqueue: (classId: string) => void;
+  rememberBatchScope: (jobId: string, scope: FrozenGradingScope) => void;
+  dismissBatchJob: (jobId: string) => void;
   reset: () => void;
 }
 
@@ -42,11 +45,12 @@ const initialState = {
   dirtyDraftIds: new Set<string>(),
   selectedIds: new Set<string>(),
   batchScore: '100',
-  activeJobId: null as string | null,
-  frozenRetryScope: null as FrozenGradingScope | null,
+  batchEnqueues: new Map<string, string[]>(),
+  batchRetryScopes: new Map<string, FrozenGradingScope>(),
+  dismissedBatchJobs: new Set<string>(),
 };
 
-export const useHomeworkStore = create<HomeworkState>((set) => ({
+export const useHomeworkStore = create<HomeworkState>((set, get) => ({
   ...initialState,
   setClassId: (classId) => set((state) => {
     if (classId === state.classId) return state;
@@ -57,8 +61,6 @@ export const useHomeworkStore = create<HomeworkState>((set) => ({
       selectedIds: new Set<string>(),
       drafts: {},
       dirtyDraftIds: new Set<string>(),
-      activeJobId: null,
-      frozenRetryScope: null,
     };
   }),
   setLessonId: (lessonId) => set({ lessonId, selectedIds: new Set<string>() }),
@@ -104,8 +106,22 @@ export const useHomeworkStore = create<HomeworkState>((set) => ({
   selectOnly: (ids) => set({ selectedIds: new Set(ids) }),
   clearSelection: () => set({ selectedIds: new Set<string>() }),
   setBatchScore: (batchScore) => set({ batchScore }),
-  startJob: (activeJobId, frozenRetryScope) => set({ activeJobId, frozenRetryScope, selectedIds: new Set<string>() }),
-  clearJob: () => set({ activeJobId: null, frozenRetryScope: null }),
+  reserveBatchEnqueue: (classId, ids) => {
+    if (get().batchEnqueues.has(classId)) return false;
+    set((state) => ({ batchEnqueues: new Map(state.batchEnqueues).set(classId, ids) }));
+    return true;
+  },
+  releaseBatchEnqueue: (classId) => set((state) => {
+    const batchEnqueues = new Map(state.batchEnqueues);
+    batchEnqueues.delete(classId);
+    return { batchEnqueues };
+  }),
+  rememberBatchScope: (jobId, scope) => set((state) => ({ batchRetryScopes: new Map(state.batchRetryScopes).set(jobId, scope) })),
+  dismissBatchJob: (jobId) => set((state) => {
+    const batchRetryScopes = new Map(state.batchRetryScopes);
+    batchRetryScopes.delete(jobId);
+    return { batchRetryScopes, dismissedBatchJobs: new Set(state.dismissedBatchJobs).add(jobId) };
+  }),
   reset: () => {
     resetHomeworkContext();
     set({ ...initialState, selectedIds: new Set<string>(), drafts: {}, dirtyDraftIds: new Set<string>() });

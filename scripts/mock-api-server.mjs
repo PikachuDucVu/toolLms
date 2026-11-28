@@ -496,6 +496,13 @@ route('POST', /^\/api\/v2\/homework\/jobs$/, (_m, body) => {
   return { job: jobView(job).job };
 });
 route('GET', /^\/api\/v2\/homework\/jobs$/, (_m, _b, query) => ({ jobs: gradingJobs.filter((job) => job.classId === query.get('classId')).slice(0, 30).map(jobView) }));
+route('GET', /^\/api\/v2\/homework\/jobs\/batch$/, () => {
+  const batches = gradingJobs.filter((job) => job.kind !== 'single' && job.kind !== 'single_submit').map(jobView);
+  const active = batches.filter(({ job }) => isActive(job));
+  const recent = batches.filter(({ job }) => !isActive(job)).slice(0, 30);
+  return { jobs: [...active, ...recent] };
+});
+function isActive(job) { return job.status === 'queued' || job.status === 'running'; }
 route('GET', /^\/api\/v2\/homework\/jobs\/([^/]+)$/, ([jobId]) => jobView(findJob(jobId)));
 route('POST', /^\/api\/v2\/homework\/jobs\/([^/]+)\/cancel$/, ([jobId]) => {
   const job = findJob(jobId);

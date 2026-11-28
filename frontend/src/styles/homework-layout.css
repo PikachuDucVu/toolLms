@@ -60,7 +60,7 @@
   white-space: nowrap;
 }
 
-/* ---------- AI job progress (tracked job, inside the queue panel) ---------- */
+/* ---------- AI job progress ---------- */
 .job-progress {
   display: flex;
   flex-direction: column;
@@ -79,7 +79,7 @@
   min-width: 0;
 }
 
-.job-progress-head h2 {
+.job-progress-head h3 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1067,11 +1067,6 @@ details.queue-batch[open] > summary {
   border: 1px solid var(--border-color);
   border-radius: 10px;
   background: var(--surface-card);
-}
-
-.batch-dock-card.is-tracked {
-  border-color: var(--primary-light);
-  box-shadow: 0 0 0 3px var(--primary-bg);
 }
 
 .batch-dock-card .progress-track > span {

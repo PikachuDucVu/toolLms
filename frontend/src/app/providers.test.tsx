@@ -10,7 +10,7 @@ import { useClassWorkspaceStore } from '../features/classes/store';
 import { useCommentStore } from '../features/comments/commentStore';
 import { useDemoStore } from '../features/demo/demoStore';
 import { useHomeworkStore } from '../features/homework/store';
-import { useGradingJob } from '../features/homework/useGradingJob';
+import { useBatchGradingQueue } from '../features/homework/useBatchGradingQueue';
 import { useReviewStore } from '../features/review/reviewStore';
 
 let auth: AuthContextValue;
@@ -19,12 +19,11 @@ let pollStarted: Promise<void>;
 let markPollStarted: () => void;
 let resolvePoll: (response: Response) => void;
 let gradingPollCalls: number;
-const onTerminal = vi.fn();
 
 function Harness() {
   auth = useAuth();
-  useGradingJob(onTerminal);
-  return <div data-testid="principal">{auth.session?.email || 'signed-out'}</div>;
+  const queue = useBatchGradingQueue(auth.session?.email || '');
+  return <><div data-testid="principal">{auth.session?.email || 'signed-out'}</div><div data-testid="batch-jobs">{queue.jobs.map((entry) => entry.job.id).join(',')}</div></>;
 }
 
 beforeEach(() => {
@@ -41,7 +40,8 @@ beforeEach(() => {
       return Promise.resolve(sessionResponse(serverPrincipal));
     }
     if (path === '/api/v2/private-expired') return Promise.resolve(errorResponse('AUTH_REQUIRED', 'Expired', 401));
-    if (path === '/api/v2/homework/jobs/job-a') {
+    if (path === '/api/v2/homework/jobs/batch') {
+      if (serverPrincipal === 'B') return Promise.resolve(Response.json({ success: true, requestId: 'poll-b', data: { jobs: [] } }));
       gradingPollCalls += 1;
       markPollStarted();
       return new Promise<Response>((resolve) => {
@@ -98,12 +98,9 @@ describe('AppProviders principal isolation', () => {
     const operation = createOperationController();
     const initialEpoch = currentAuthEpoch();
 
-    vi.useFakeTimers();
-    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
     await pollStarted;
     expect(gradingPollCalls).toBe(1);
 
-    vi.useRealTimers();
     serverPrincipal = null;
     if (transition === 'logout') {
       await act(async () => { await auth.clearSession(); });
@@ -133,7 +130,7 @@ describe('AppProviders principal isolation', () => {
 
     expect(appQueryClient().getQueryData(['private', 'cached'])).toEqual({ teacher: 'B' });
     expect(appQueryClient().getQueryData(['private', 'deferred-a'])).toBeUndefined();
-    expect(appQueryClient().getQueryData(['homework', 'job', 'job-a'])).toBeUndefined();
+    expect(screen.getByTestId('batch-jobs')).toBeEmptyDOMElement();
     expect(useClassWorkspaceStore.getState().classId).toBe('class-b');
     expect(useCommentStore.getState().summaryDraft).toBe('B only');
 
@@ -150,7 +147,8 @@ function populateTeacherAState() {
   useCheckpointStore.setState({ context: { classId: 'class-a', slotId: 'slot-a', checkpoint: 1, epoch: 1 }, summaryDraft: 'private A checkpoint' });
   useReviewStore.setState({ open: true, selectedStudentId: 'student-a', search: 'Teacher A' });
   useHomeworkStore.getState().setClassId('class-a');
-  useHomeworkStore.setState({ activeJobId: 'job-a', drafts: { 'submission-a': { score: '88', note: 'private A homework' } } });
+  useHomeworkStore.getState().reserveBatchEnqueue('class-a', ['submission-a']);
+  useHomeworkStore.setState({ drafts: { 'submission-a': { score: '88', note: 'private A homework' } } });
 }
 
 function expectAllStoresReset() {
@@ -161,7 +159,7 @@ function expectAllStoresReset() {
   expect(useCheckpointStore.getState().context).toBeNull();
   expect(useReviewStore.getState().open).toBe(false);
   expect(useHomeworkStore.getState().classId).toBe('');
-  expect(useHomeworkStore.getState().activeJobId).toBeNull();
+  expect(useHomeworkStore.getState().batchEnqueues.size).toBe(0);
 }
 
 function resetAllStores() {
@@ -187,9 +185,9 @@ function gradingResponse(status: 'running' | 'completed', classId: string): Resp
   return Response.json({
     success: true,
     requestId: 'poll-a',
-    data: {
+    data: { jobs: [{
       job: { id: 'job-a', classId, status, totalItems: 1, completedItems: 0, failedItems: 0, createdAt: 'now', updatedAt: 'now', cancelledAt: null },
       items: [],
-    },
+    }] },
   });
 }

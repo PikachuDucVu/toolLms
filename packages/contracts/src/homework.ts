@@ -177,17 +177,19 @@ export const GradingJobItemSchema = z.object({
   updatedAt: z.string().max(100),
 });
 export type GradingJobItem = z.infer<typeof GradingJobItemSchema>;
-export const GradingJobResponseSchema = successEnvelope(z.object({
+const GradingJobWithItemsSchema = z.object({
   job: GradingJobSchema,
   items: z.array(GradingJobItemSchema).max(BATCH_MAX_ITEMS),
-}));
+});
+export const GradingJobResponseSchema = successEnvelope(GradingJobWithItemsSchema);
 export type GradingJobResponse = z.infer<typeof GradingJobResponseSchema>;
 export const GradingJobListResponseSchema = successEnvelope(z.object({
-  jobs: z.array(z.object({
-    job: GradingJobSchema,
-    items: z.array(GradingJobItemSchema).max(BATCH_MAX_ITEMS),
-  })).max(GRADING_JOB_LIST_MAX),
+  jobs: z.array(GradingJobWithItemsSchema).max(GRADING_JOB_LIST_MAX),
 }));
+export const BatchGradingQueueResponseSchema = successEnvelope(z.object({
+  jobs: z.array(GradingJobWithItemsSchema),
+}));
+export type BatchGradingQueueResponse = z.infer<typeof BatchGradingQueueResponseSchema>;
 export type GradingJobListResponse = z.infer<typeof GradingJobListResponseSchema>;
 export type GradingJobWithItems = GradingJobListResponse['data']['jobs'][number];
 export const GradingJobCreateResponseSchema = successEnvelope(z.object({ job: GradingJobSchema }));

@@ -12,10 +12,6 @@ export function isActiveJob(entry: GradingJobWithItems): boolean {
   return entry.job.status === 'queued' || entry.job.status === 'running';
 }
 
-export function isBatchJob(entry: GradingJobWithItems): boolean {
-  return !isRowJob(entry);
-}
-
 /** Per-row AI clicks: a suggestion ('single') or grade-and-send ('single_submit'). */
 export function isRowJob(entry: GradingJobWithItems): boolean {
   return entry.job.kind === 'single' || entry.job.kind === 'single_submit';
@@ -29,30 +25,43 @@ export function isPendingItem(item: GradingJobItem): boolean {
   return item.status === 'queued' || item.status === 'processing';
 }
 
+export function isBusyGradingItem(entry: GradingJobWithItems, item: GradingJobItem): boolean {
+  return item.status === 'processing' || (isActiveJob(entry) && item.status === 'queued');
+}
+
 /**
  * The server is the source of truth for the AI queue, so it survives reloads and navigation:
  * this polls the class's recent jobs, marks rows that are still in flight, and copies finished
  * suggestions into the drafts once for the teacher to review.
  */
-export function useHomeworkQueue({ enabled, classId, submissions, students, homeworkReady }: {
+export function useHomeworkQueue({ enabled, classId, submissions, students, homeworkReady, batchJobs }: {
   enabled: boolean;
   classId: string;
   submissions: HomeworkSubmission[];
   students: HomeworkStudent[];
   homeworkReady: boolean;
+  batchJobs?: GradingJobWithItems[];
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const query = useQuery({
     ...homeworkJobsQuery(classId),
     enabled: enabled && Boolean(classId),
-    refetchInterval: (current: { state: { data?: GradingJobListResponse } }) => current.state.data?.data.jobs.some(isActiveJob) ? QUEUE_POLL_INTERVAL_MS : false,
+    refetchInterval: (current: { state: { data?: GradingJobListResponse } }) => current.state.data?.data.jobs.some((entry) => isRowJob(entry) && isActiveJob(entry)) ? QUEUE_POLL_INTERVAL_MS : false,
   });
-  const jobs = useMemo(() => query.data?.data.jobs ?? [], [query.data]);
+  const jobs = useMemo(() => {
+    const classJobs = query.data?.data.jobs ?? [];
+    if (!batchJobs) return classJobs;
+    const byId = new Map(classJobs.filter((entry) => isRowJob(entry) || (!isActiveJob(entry) && isGradingSuggestionKind(entry.job.kind))).map((entry) => [entry.job.id, entry]));
+    for (const entry of batchJobs) if (entry.job.classId === classId) byId.set(entry.job.id, entry);
+    return [...byId.values()];
+  }, [batchJobs, classId, query.data]);
 
   const busyIds = useMemo(() => {
     const ids = new Set<string>();
-    for (const entry of jobs) if (isActiveJob(entry)) for (const item of entry.items) if (isPendingItem(item)) ids.add(item.submissionId);
+    for (const entry of jobs) for (const item of entry.items) {
+      if (isBusyGradingItem(entry, item)) ids.add(item.submissionId);
+    }
     return ids;
   }, [jobs]);
 
@@ -65,14 +74,14 @@ export function useHomeworkQueue({ enabled, classId, submissions, students, home
     lastMarkProgress.current = '';
   }, [classId]);
 
-  const markProgress = useMemo(() => jobs.filter(marksOnLms).map((entry) => `${entry.job.id}:${entry.job.status}:${entry.job.completedItems}`).join('|'), [jobs]);
+  const markProgress = useMemo(() => jobs.filter((entry) => isRowJob(entry) && marksOnLms(entry)).map((entry) => `${entry.job.id}:${entry.job.status}:${entry.job.completedItems}`).join('|'), [jobs]);
   useEffect(() => {
     if (!classId || !query.data) return;
     const previous = lastMarkProgress.current;
     lastMarkProgress.current = markProgress;
     if (!previous || previous === markProgress) return;
     void queryClient.invalidateQueries({ queryKey: homeworkScoreLogQuery(classId).queryKey, exact: true });
-    const finished = jobs.some((entry) => marksOnLms(entry) && !isActiveJob(entry) && (previous.includes(`${entry.job.id}:queued`) || previous.includes(`${entry.job.id}:running`)));
+    const finished = jobs.some((entry) => isRowJob(entry) && marksOnLms(entry) && !isActiveJob(entry) && (previous.includes(`${entry.job.id}:queued`) || previous.includes(`${entry.job.id}:running`)));
     if (finished) void queryClient.invalidateQueries({ queryKey: homeworkQuery(classId).queryKey, exact: true });
   }, [classId, jobs, markProgress, query.data, queryClient]);
 
