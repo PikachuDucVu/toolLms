@@ -30,7 +30,6 @@ interface HomeworkState {
   clearSelection: () => void;
   setBatchScore: (score: string) => void;
   startJob: (jobId: string, scope: FrozenGradingScope) => void;
-  retainJobScope: (scope: FrozenGradingScope) => void;
   clearJob: () => void;
   reset: () => void;
 }
@@ -106,7 +105,6 @@ export const useHomeworkStore = create<HomeworkState>((set) => ({
   clearSelection: () => set({ selectedIds: new Set<string>() }),
   setBatchScore: (batchScore) => set({ batchScore }),
   startJob: (activeJobId, frozenRetryScope) => set({ activeJobId, frozenRetryScope, selectedIds: new Set<string>() }),
-  retainJobScope: (frozenRetryScope) => set({ frozenRetryScope }),
   clearJob: () => set({ activeJobId: null, frozenRetryScope: null }),
   reset: () => {
     resetHomeworkContext();

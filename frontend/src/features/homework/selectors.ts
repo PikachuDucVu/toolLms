@@ -1,4 +1,4 @@
-import type { ClassSummary, HomeworkLesson, HomeworkSubmission, HomeworkStudent } from '@tool-lms/contracts';
+import type { ClassSummary, GradingJobKind, HomeworkLesson, HomeworkSubmission, HomeworkStudent } from '@tool-lms/contracts';
 import type { HomeworkDraft, HomeworkStatusFilter } from './store';
 
 export function uploadSubmissions(submissions: HomeworkSubmission[] = []) {
@@ -36,3 +36,9 @@ export function draftFor(submission: HomeworkSubmission, drafts: Record<string, 
 
 export function studentById(students: HomeworkStudent[], uid: string) { return students.find((student) => student.studentUid === uid); }
 export function lessonById(lessons: HomeworkLesson[], id: string) { return lessons.find((lesson) => lesson.id === id); }
+
+export function batchTitle(kind?: GradingJobKind): string {
+  if (kind === 'selected') return 'AI chấm và gửi bài đã chọn';
+  if (kind === 'all_suggest') return 'AI chấm tất cả';
+  return 'AI chấm và gửi tất cả';
+}

@@ -1,4 +1,4 @@
-import { LegacyGradingQueueMessageSchema } from "@tool-lms/contracts";
+import { isGradingSuggestionKind, LegacyGradingQueueMessageSchema } from "@tool-lms/contracts";
 import type { Env, GradingQueueMessage } from "../types";
 import { getConfig } from "../services/configService";
 import { aiGradeHomework, firstGraphqlError, markHomework, submissionAttachments } from "../services/homeworkService";
@@ -95,9 +95,7 @@ export async function processGradingMessage(env: Env, message: GradingQueueMessa
     return;
   }
 
-  // A per-row AI click only proposes a score; the teacher reviews it before sending.
-  // Every other kind (batch jobs and per-row "AI chấm & gửi") marks on the LMS below.
-  if (job.kind === "single") {
+  if (isGradingSuggestionKind(job.kind)) {
     await setItemStatus(env, message.jobId, message.itemId, "processing", "completed", { score: grade.score, note: grade.note });
     await refreshJobCounters(env, message.jobId);
     return;

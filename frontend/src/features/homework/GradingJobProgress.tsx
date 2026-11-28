@@ -1,6 +1,7 @@
 import type { GradingJobResponse } from '@tool-lms/contracts';
 import { AlertTriangle, RefreshCw, RotateCcw, Square, X } from 'lucide-react';
 import { safeErrorMessage } from '../../app/providers';
+import { batchTitle } from './selectors';
 
 export function GradingJobProgress({ response, polling, pollError, actionError, cancelling, retrying, onCancel, onRetry, onResume, onClose }: {
   response?: GradingJobResponse;
@@ -24,7 +25,7 @@ export function GradingJobProgress({ response, polling, pollError, actionError, 
   const statusLabel = job ? job.status === 'queued' ? 'Đang chờ xử lý' : job.status === 'running' ? 'Đang xử lý' : job.status === 'completed' ? 'Đã hoàn tất' : 'Đã yêu cầu hủy' : '';
   return <section className="job-progress" aria-label="Tiến độ AI chấm bài">
     <div className="job-progress-head">
-      <div className="job-progress-title"><h2>{job?.kind === 'selected' ? 'AI chấm đã chọn' : 'AI chấm tất cả'}{job && <span className={`job-status job-status-${job.status}`}>{statusLabel}</span>}</h2><p>{job ? `${done}/${job.totalItems} bài · ${job.completedItems} thành công · ${job.failedItems} lỗi${cancelledItems ? ` · ${cancelledItems} đã hủy` : ''}` : 'Chưa lấy được trạng thái job'}</p></div>
+      <div className="job-progress-title"><h2>{batchTitle(job?.kind)}{job && <span className={`job-status job-status-${job.status}`}>{statusLabel}</span>}</h2><p>{job ? `${done}/${job.totalItems} bài · ${job.completedItems} thành công · ${job.failedItems} lỗi${cancelledItems ? ` · ${cancelledItems} đã hủy` : ''}` : 'Chưa lấy được trạng thái job'}</p></div>
       <div className="job-actions">{Boolean(pollError) && <button type="button" className="btn btn-outline btn-sm" onClick={onResume}><RefreshCw size={15} />Tiếp tục kiểm tra</button>}{job && !terminal && <button type="button" className="btn btn-outline btn-sm" disabled={cancelling} onClick={onCancel}><Square size={14} />{cancelling ? 'Đang hủy...' : 'Hủy job'}</button>}{job && job.failedItems > 0 && <button type="button" className="btn btn-primary btn-sm" disabled={retrying || polling} onClick={onRetry}><RotateCcw size={15} />{retrying ? 'Đang thử lại...' : `Thử lại ${job.failedItems} bài lỗi`}</button>}{terminal && <button type="button" className="icon-button" aria-label="Đóng tiến độ" onClick={onClose}><X size={16} /></button>}</div>
     </div>
     {job && <div className="job-progress-bar"><div className="progress-track size-sm" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={`Tiến độ ${percent}%`}><span style={{ width: `${percent}%` }} /></div><span className="job-progress-percent">{percent}%</span></div>}

@@ -1,4 +1,4 @@
-import { GRADING_JOB_LIST_MAX, type GradingJob, type GradingJobItem, type GradingJobKind, type GradingJobWithItems, type HomeworkLesson, type HomeworkStudent } from "@tool-lms/contracts";
+import { GRADING_JOB_LIST_MAX, GradingJobKindSchema, type GradingJob, type GradingJobItem, type GradingJobKind, type GradingJobWithItems, type HomeworkLesson, type HomeworkStudent } from "@tool-lms/contracts";
 import type { Env, GradingQueueMessage, HomeworkSubmission } from "../types";
 import { getConfig } from "./configService";
 import { resolveHomeworkAiKey } from "./homeworkService";
@@ -394,11 +394,12 @@ async function getOwnedJobRow(env: Env, jobId: string, ownerEmail: string): Prom
 
 function normalizeJob(row: Record<string, unknown>): GradingJob {
   const status = row.status === "running" || row.status === "completed" || row.status === "cancelled" ? row.status : "queued";
+  const kind = GradingJobKindSchema.safeParse(row.kind);
   return {
     id: String(row.id || ""),
     classId: String(row.class_id || ""),
     status,
-    kind: row.kind === "selected" || row.kind === "single" || row.kind === "single_submit" ? row.kind : "all",
+    kind: kind.success ? kind.data : "all",
     totalItems: nonnegativeInteger(row.total_items),
     completedItems: nonnegativeInteger(row.completed_items),
     failedItems: nonnegativeInteger(row.failed_items),

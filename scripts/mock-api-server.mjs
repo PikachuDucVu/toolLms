@@ -453,8 +453,7 @@ route('POST', /^\/api\/v2\/slots\/([^/]+)\/comments\/submit$/, ([slotId], body) 
 });
 route('GET', /^\/api\/v2\/slots\/([^/]+)\/student-works$/, () => ({ studentWorks: [] }));
 // ---- Homework AI grading queue (simulated) ----
-// Each job grades one item every MOCK_GRADE_MS; batch and "single_submit" jobs mark the
-// submission when it finishes, "single" only returns a suggestion.
+// Each job grades one item every MOCK_GRADE_MS. Suggestion jobs leave the LMS score untouched.
 const GRADE_MS = Number(process.env.MOCK_GRADE_MS || 1500);
 const homeworkMarks = new Map();
 const gradingJobs = [];
@@ -471,7 +470,7 @@ function jobView(job) {
     const status = elapsed >= doneAt ? (item.submissionId.endsWith('-6') ? 'failed' : 'completed') : elapsed >= index * GRADE_MS ? 'processing' : 'queued';
     const score = status === 'completed' ? 6 + (index % 5) : null;
     const done = status === 'completed' || status === 'failed';
-    if (status === 'completed' && job.kind !== 'single' && !homeworkMarks.has(item.submissionId)) {
+    if (status === 'completed' && job.kind !== 'single' && job.kind !== 'all_suggest' && !homeworkMarks.has(item.submissionId)) {
       homeworkMarks.set(item.submissionId, { status: 'MARKED', score, note: 'AI (mock) đã chấm.', markedAt: iso(), markedBy: 'AI' });
     }
     return { ...item, status, score, note: status === 'completed' ? 'AI (mock) đã chấm.' : null, error: status === 'failed' ? 'Mock: AI không đọc được tệp' : null, updatedAt: done ? new Date(job.startedAt + doneAt).toISOString() : item.updatedAt };

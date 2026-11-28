@@ -1,4 +1,4 @@
-import type { GradingJobResponse, HomeworkLoadResponse, HomeworkSubmission } from '@tool-lms/contracts';
+import { isGradingSuggestionKind, type GradingJobResponse, type HomeworkLoadResponse, type HomeworkSubmission } from '@tool-lms/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -18,7 +18,7 @@ import { effectiveApiKey, HomeworkConfig, initialHomeworkAiOptions, type Homewor
 import { HomeworkFilters } from './HomeworkFilters';
 import { HomeworkSidebar } from './HomeworkSidebar';
 import { gradingJobQuery, homeworkClassesQuery, homeworkJobsQuery, homeworkQuery, homeworkScoreLogQuery } from './queries';
-import { filterHomeworkSubmissions, homeworkStats, lessonById, pendingSubmissions, selectedVisibleSubmissions, studentById, uploadSubmissions } from './selectors';
+import { batchTitle, filterHomeworkSubmissions, homeworkStats, pendingSubmissions, selectedVisibleSubmissions, studentById, uploadSubmissions } from './selectors';
 import { SubmissionTable } from './SubmissionTable';
 import { useHomeworkStore, type FrozenGradingScope } from './store';
 import { useGradingJob } from './useGradingJob';
@@ -33,6 +33,7 @@ export function HomeworkPage() {
   const [aiOptions, setAiOptions] = useState<HomeworkAiOptions>(initialHomeworkAiOptions);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [queueingIds, setQueueingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [startingBatchAi, setStartingBatchAi] = useState(false);
   const [jobActionError, setJobActionError] = useState<unknown>(null);
   const classId = useHomeworkStore((state) => state.classId);
   const lessonId = useHomeworkStore((state) => state.lessonId);
@@ -63,6 +64,8 @@ export function HomeworkPage() {
   const classes = useQuery({ ...homeworkClassesQuery(), enabled: Boolean(auth.session) });
   const homework = useQuery({ ...homeworkQuery(classId), enabled: Boolean(auth.session && classId) });
   const allSubmissions = useMemo(() => uploadSubmissions(homework.data?.data.submissions), [homework.data]);
+  const pending = useMemo(() => pendingSubmissions(allSubmissions), [allSubmissions]);
+  const selected = useMemo(() => selectedVisibleSubmissions(allSubmissions, selectedIds), [allSubmissions, selectedIds]);
   const filtered = useMemo(() => filterHomeworkSubmissions(allSubmissions, lessonId, status), [allSubmissions, lessonId, status]);
   const stats = useMemo(() => homeworkStats(allSubmissions), [allSubmissions]);
   const students = useMemo(() => homework.data?.data.students || [], [homework.data]);
@@ -93,6 +96,7 @@ export function HomeworkPage() {
   useEffect(() => {
     setBusyId(null);
     setQueueingIds(new Set());
+    setStartingBatchAi(false);
     setJobActionError(null);
   }, [classId]);
 
@@ -112,11 +116,21 @@ export function HomeworkPage() {
     void queryClient.invalidateQueries({ queryKey: homeworkScoreLogQuery(jobClassId).queryKey, exact: true });
   }, [queryClient]);
 
-  const terminalJob = useCallback((jobClassId: string, jobStatus: 'completed' | 'cancelled') => {
+  const terminalJob = useCallback(({ job, items }: GradingJobResponse['data']) => {
+    const { classId: jobClassId, kind, status } = job;
     if (useHomeworkStore.getState().classId !== jobClassId) return;
+    if (isGradingSuggestionKind(kind)) {
+      void queryClient.invalidateQueries({ queryKey: homeworkJobsQuery(jobClassId).queryKey, exact: true });
+      if (status === 'completed' && job.completedItems) toast.show('AI đã chấm xong. Hãy kiểm tra điểm và nhận xét trước khi gửi.');
+      return;
+    }
+    const persisted = items.flatMap((item) => item.status === 'completed' && item.score != null
+      ? [{ id: item.submissionId, score: item.score, note: item.note || '' }]
+      : []);
+    useHomeworkStore.getState().reconcilePersistedDrafts(persisted);
     void queryClient.invalidateQueries({ queryKey: homeworkQuery(jobClassId).queryKey, exact: true });
     refreshQueue(jobClassId);
-    toast.show(jobStatus === 'cancelled' ? 'Đã ghi nhận yêu cầu hủy job AI.' : 'AI đã hoàn tất chấm bài.', jobStatus === 'cancelled' ? 'info' : 'success');
+    if (status === 'completed') toast.show('AI đã hoàn tất chấm bài.');
   }, [queryClient, refreshQueue, toast]);
   const jobQuery = useGradingJob(terminalJob);
 
@@ -162,7 +176,6 @@ export function HomeworkPage() {
   const markSelected = async () => {
     const score = validScore(batchScore);
     if (score == null) return toast.show('Điểm phải từ 0 đến 100', 'error');
-    const selected = selectedVisibleSubmissions(allSubmissions, selectedIds);
     if (!selected.length) return toast.show('Chưa chọn bài nào', 'error');
     const context = captureHomeworkContext(classId);
     if (!(await confirm({ title: 'Chấm bài đã chọn', description: `Chấm ${selected.length} bài đã chọn với ${score} điểm?`, confirmLabel: `Chấm ${selected.length} bài` }))) return;
@@ -171,7 +184,6 @@ export function HomeworkPage() {
   };
 
   const markAll = async () => {
-    const pending = pendingSubmissions(allSubmissions);
     if (!pending.length) return toast.show('Không có bài chờ chấm', 'error');
     const context = captureHomeworkContext(classId);
     if (!(await confirm({ title: 'Chấm hàng loạt', description: `Bạn có chắc muốn chấm ${pending.length} bài với 100 điểm?`, confirmLabel: `Chấm ${pending.length} bài` }))) return;
@@ -229,35 +241,53 @@ export function HomeworkPage() {
     }
   };
 
-  const startBatchAi = async (scopeSubmissions: HomeworkSubmission[], selected: boolean) => {
-    if (!scopeSubmissions.length) return toast.show(selected ? 'Chưa chọn bài nào' : 'Không có bài chờ chấm', 'error');
+  const startBatchAi = async (kind: 'all' | 'selected' | 'all_suggest') => {
+    const scopeSubmissions = kind === 'selected' ? selected : pending;
+    if (!scopeSubmissions.length || scopeSubmissions.some((item) => busyIds.has(item.id))) return;
     const context = captureHomeworkContext(classId);
-    const scope: FrozenGradingScope = { classId: context.classId, kind: selected ? 'selected' : 'all', submissions: scopeSubmissions, students, lessons, modelId: aiOptions.aiModel, customModelId: aiOptions.customModelId, thinkingLevel: aiOptions.thinkingLevel };
+    const scope: FrozenGradingScope = { classId: context.classId, kind, submissions: scopeSubmissions, students, lessons, modelId: aiOptions.aiModel, customModelId: aiOptions.customModelId, thinkingLevel: aiOptions.thinkingLevel };
     const apiKey = aiOptions.apiKey;
-    const accepted = await confirm({ title: selected ? 'AI chấm bài đã chọn' : 'AI chấm tất cả bài chờ', description: `AI sẽ chấm ${scopeSubmissions.length} bài${selected ? ' đã chọn' : ' chờ'}. Tiếp tục?`, confirmLabel: selected ? 'AI chấm' : 'AI chấm tất cả' });
+    const label = batchTitle(kind);
+    const target = `${scopeSubmissions.length} bài ${kind === 'selected' ? 'đã chọn' : 'chờ chấm trong lớp'}`;
+    const description = isGradingSuggestionKind(kind)
+      ? `AI sẽ điền điểm và nhận xét cho ${target} để bạn duyệt trước khi gửi.`
+      : `AI sẽ chấm ${target} và tự gửi điểm, nhận xét lên LMS.`;
+    const accepted = await confirm({ title: label, description, confirmLabel: label });
     if (!accepted || !isCurrentHomeworkContext(context)) return;
-    useHomeworkStore.getState().retainJobScope(scope);
+    setStartingBatchAi(true);
+    const ids = scopeSubmissions.map((item) => item.id);
+    setQueueingIds((current) => new Set([...current, ...ids]));
     setJobActionError(null);
     const controller = createHomeworkOperationController();
     try {
       const response = await createJobMutation.mutateAsync({ scope, apiKey, signal: controller.signal });
       if (!isCurrentHomeworkContext(context)) return;
       useHomeworkStore.getState().startJob(response.data.job.id, scope);
-      refreshQueue(context.classId);
       toast.show(`Đã tạo job AI cho ${scopeSubmissions.length} bài. Đang xử lý...`, 'info');
+      await queryClient.invalidateQueries({ queryKey: homeworkJobsQuery(context.classId).queryKey, exact: true });
     } catch (error) {
       if (!isCurrentHomeworkContext(context) || controller.signal.aborted) return;
       const recoverableJobId = enqueueFailureJobId(error);
       if (recoverableJobId) {
         useHomeworkStore.getState().startJob(recoverableJobId, scope);
-        refreshQueue(context.classId);
         setJobActionError(error);
         toast.show('Job chỉ được đưa một phần vào hàng đợi. Có thể thử lại các bài lỗi.', 'error');
+        await queryClient.invalidateQueries({ queryKey: homeworkJobsQuery(context.classId).queryKey, exact: true });
       } else {
         setJobActionError(error);
         toast.show(error instanceof Error ? error.message : 'Không tạo được job AI', 'error');
       }
-    } finally { releaseHomeworkOperationController(controller); }
+    } finally {
+      releaseHomeworkOperationController(controller);
+      if (isCurrentHomeworkContext(context)) {
+        setQueueingIds((current) => {
+          const next = new Set(current);
+          for (const id of ids) next.delete(id);
+          return next;
+        });
+        setStartingBatchAi(false);
+      }
+    }
   };
 
   const cancelJob = async () => {
@@ -271,7 +301,7 @@ export function HomeworkPage() {
       if (!isCurrentHomeworkContext(context) || useHomeworkStore.getState().activeJobId !== activeJobId) return;
       mergeJobCache(queryClient, activeJobId, response.data.job);
       toast.show('Đã gửi yêu cầu hủy. Kết quả hoàn tất trước thời điểm hủy vẫn được giữ.', 'info');
-      terminalJob(response.data.job.classId, 'cancelled');
+      terminalJob({ job: response.data.job, items: [] });
     } catch (error) {
       if (isCurrentHomeworkContext(context) && !controller.signal.aborted) setJobActionError(error);
     } finally { releaseHomeworkOperationController(controller); }
@@ -316,12 +346,24 @@ export function HomeworkPage() {
   const listedActiveJob = queue.jobs.find((entry) => entry.job.id === activeJobId);
   const jobResponse = jobQuery.data ?? (listedActiveJob ? { success: true as const, data: listedActiveJob, requestId: 'queue-list' } : undefined);
   const jobProgress = activeJobId ? <GradingJobProgress response={jobResponse} polling={jobQuery.isFetching} pollError={jobQuery.pollError} actionError={jobActionError} cancelling={cancelMutation.isPending} retrying={retryMutation.isPending} onCancel={() => void cancelJob()} onRetry={() => void retryFailed()} onResume={jobQuery.restart} onClose={() => { useHomeworkStore.getState().clearJob(); setJobActionError(null); }} /> : null;
+  const batchActions = <BatchActions
+    disabled={!homeworkReady || !allSubmissions.length || batchMutation.isPending}
+    pendingCount={stats.pending}
+    jobActive={startingBatchAi || Boolean(activeJobId) || batchJobRunning}
+    pendingBusy={pending.some((item) => busyIds.has(item.id))}
+    selectedBusy={selected.some((item) => busyIds.has(item.id))}
+    onMarkSelected={() => void markSelected()}
+    onMarkAll={() => void markAll()}
+    onAiSelected={() => void startBatchAi('selected')}
+    onAiAll={() => void startBatchAi('all_suggest')}
+    onAiAllSubmit={() => void startBatchAi('all')}
+  />;
 
   return <main className="homework-page" aria-label="Chấm bài tập">
     <HomeworkConfig value={aiOptions} onChange={setAiOptions} />
     <div className="homework-main">
       <HomeworkFilters classes={classes.data?.data.classes || []} lessons={lessons} refreshing={classes.isFetching || homework.isFetching} onRefresh={() => void refresh()} />
-      <SubmissionTable classSelected={Boolean(classId)} submissions={filtered} students={students} lessons={lessons} loading={Boolean(classId && homework.isPending)} error={homework.error} busyIds={busyIds} onRetry={() => void homework.refetch()} onMark={(submission) => void markSingle(submission)} onAiGrade={(submission) => void aiGradeSingle(submission)} onAiGradeSubmit={(submission) => void aiGradeSingle(submission, true)} onDownload={(submission, key) => void download(submission, key)} summary={stats.total > 0 && <div className="homework-stats" role="group" aria-label="Thống kê bài nộp"><Stat label="Tổng bài nộp" value={stats.total} /><Stat label="Chờ chấm" value={stats.pending} tone="warning" /><Stat label="Đã chấm" value={stats.marked} tone="success" /></div>} actions={<BatchActions disabled={!classId || !allSubmissions.length} pendingCount={stats.pending} jobActive={Boolean(activeJobId) || batchJobRunning} onMarkSelected={() => void markSelected()} onMarkAll={() => void markAll()} onAiSelected={() => void startBatchAi(selectedVisibleSubmissions(allSubmissions, selectedIds), true)} onAiAll={() => void startBatchAi(pendingSubmissions(allSubmissions), false)} />} />
+      <SubmissionTable classSelected={Boolean(classId)} submissions={filtered} students={students} lessons={lessons} loading={Boolean(classId && homework.isPending)} error={homework.error} busyIds={busyIds} onRetry={() => void homework.refetch()} onMark={(submission) => void markSingle(submission)} onAiGrade={(submission) => void aiGradeSingle(submission)} onAiGradeSubmit={(submission) => void aiGradeSingle(submission, true)} onDownload={(submission, key) => void download(submission, key)} summary={stats.total > 0 && <div className="homework-stats" role="group" aria-label="Thống kê bài nộp"><Stat label="Tổng bài nộp" value={stats.total} /><Stat label="Chờ chấm" value={stats.pending} tone="warning" /><Stat label="Đã chấm" value={stats.marked} tone="success" /></div>} actions={batchActions} />
     </div>
     <HomeworkSidebar classSelected={Boolean(classId)} jobs={queue.jobs} jobsLoading={Boolean(classId) && queue.isPending} students={students} lessons={lessons} scoreLog={scoreLog.data?.data.entries || []} scoreLogLoading={Boolean(classId) && scoreLog.isPending} scoreLogError={scoreLog.error} scoreLogRefreshing={scoreLog.isFetching} onRefreshScoreLog={() => void scoreLog.refetch()} />
     {classId && <BatchQueueDock jobs={queue.jobs} activeJobId={activeJobId} activeJobSlot={jobProgress} students={students} lessons={lessons} />}

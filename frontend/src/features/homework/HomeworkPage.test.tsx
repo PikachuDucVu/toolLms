@@ -75,10 +75,10 @@ function installFetch() {
     }
     if (path === '/api/v2/homework/ai-grade') return json(envelope({ score: 77, note: 'AI đề xuất sửa vòng lặp.' }));
     if (path === '/api/v2/homework/jobs' && init?.method === 'POST') {
-      if (body.kind === 'single' || body.kind === 'single_submit') {
-        const submission = body.submissions[0];
-        const job = { ...gradingJob('queued', 0, 0), id: `single-${serverJobs.length + 1}`, kind: body.kind, totalItems: 1 };
-        serverJobs.unshift({ job, items: [{ id: `item-${serverJobs.length + 1}`, submissionId: submission.id, studentUid: submission.studentUid, lessonId: submission.lessonId, status: 'queued', score: null, note: null, error: null, result: null, createdAt: 'now', updatedAt: 'now' }] });
+      if (body.kind === 'single' || body.kind === 'single_submit' || body.kind === 'all_suggest') {
+        const job = { ...gradingJob('queued', 0, 0), id: `job-${body.kind}-${serverJobs.length + 1}`, kind: body.kind, totalItems: body.submissions.length };
+        const items = body.submissions.map((submission: { id: string; studentUid: string; lessonId: string }) => ({ id: `${job.id}-${submission.id}`, submissionId: submission.id, studentUid: submission.studentUid, lessonId: submission.lessonId, status: 'queued', score: null, note: null, error: null, result: null, createdAt: 'now', updatedAt: 'now' }));
+        serverJobs.unshift({ job, items });
         return json(envelope({ job }), 201);
       }
       return json(envelope({ job: gradingJob('queued', 0, 0) }), 201);
@@ -89,7 +89,7 @@ function installFetch() {
       if (serverJobs.some((entry) => entry.job.kind === 'single_submit' && entry.job.status !== 'completed')) {
         submissions = submissions.map((item) => serverJobs.some((entry) => entry.job.kind === 'single_submit' && entry.items.some((jobItem) => jobItem.submissionId === item.id)) ? { ...item, status: 'MARKED' as const, score: 77, note: 'AI đề xuất sửa vòng lặp.' } : item);
       }
-      serverJobs = serverJobs.map((entry) => entry.job.kind !== 'single' && entry.job.kind !== 'single_submit' ? entry : ({ job: { ...entry.job, status: 'completed', completedItems: 1 }, items: entry.items.map((item) => ({ ...item, status: 'completed', score: 77, note: 'AI đề xuất sửa vòng lặp.', updatedAt: 'later' })) }));
+      serverJobs = serverJobs.map((entry) => entry.job.kind !== 'single' && entry.job.kind !== 'single_submit' && entry.job.kind !== 'all_suggest' ? entry : ({ job: { ...entry.job, status: 'completed', completedItems: entry.items.length }, items: entry.items.map((item) => ({ ...item, status: 'completed', score: 77, note: 'AI đề xuất sửa vòng lặp.', updatedAt: 'later' })) }));
       return json(envelope({ jobs }));
     }
     if (path.startsWith('/api/v2/homework/jobs?classId=')) return json(envelope({ jobs: [] }));
@@ -99,7 +99,8 @@ function installFetch() {
       submissions = submissions.map((item) => item.id === 'submission-1'
         ? { ...item, status: 'MARKED' as const, score: 86, note: 'AI đã chấm trên máy chủ' }
         : item);
-      return json(envelope({ job: gradingJob('completed', 1, 1), items: [] }));
+      const items = [{ id: 'batch-item-1', submissionId: 'submission-1', studentUid: 'student-1', lessonId: 'lesson-1', status: 'completed', score: 86, note: 'AI đã chấm trên máy chủ', error: null, result: null, createdAt: 'now', updatedAt: 'later' }];
+      return json(envelope({ job: gradingJob('completed', 1, 1), items }));
     }
     const listed = serverJobs.find((entry) => path === `/api/v2/homework/jobs/${entry.job.id}`);
     if (listed) return json(envelope(listed));
@@ -216,16 +217,23 @@ describe('React homework page parity', () => {
     expect(useHomeworkStore.getState().dirtyDraftIds).toEqual(new Set(['submission-2', 'submission-3']));
   });
 
-  it('refreshes untouched AI-marked rows after a partially successful terminal job while preserving unrelated dirty drafts', async () => {
+  it('updates successfully sent AI grades after a partial failure and preserves drafts for failed rows', async () => {
     const user = userEvent.setup(); renderPage(); await chooseClass(user);
     await user.selectOptions(screen.getByLabelText('Trạng thái'), '');
+    await user.type(screen.getByLabelText('Nhận xét cho An'), 'Bản nháp trước khi AI chấm lại');
     const binh = screen.getByRole('row', { name: /Bình/ });
     await user.clear(within(binh).getByLabelText('Điểm của Bình'));
     await user.type(within(binh).getByLabelText('Điểm của Bình'), '64');
     await user.type(within(binh).getByLabelText('Nhận xét cho Bình'), 'Bản nháp không thuộc kết quả thành công');
 
-    await user.click(screen.getByRole('button', { name: 'AI Chấm tất cả' }));
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'AI chấm tất cả' }));
+    await user.selectOptions(screen.getByLabelText('Bài học'), 'lesson-2');
+    await user.click(screen.getByRole('button', { name: 'AI chấm và gửi tất cả' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('AI sẽ chấm 2 bài chờ chấm trong lớp và tự gửi điểm, nhận xét lên LMS.');
+    expect(captured).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'AI chấm và gửi tất cả' }));
+    expect(captured.find((item) => item.path === '/api/v2/homework/jobs')?.body).toMatchObject({ kind: 'all', submissions: [{ id: 'submission-1' }, { id: 'submission-2' }] });
+    await user.selectOptions(screen.getByLabelText('Bài học'), '');
 
     await waitFor(() => expect(gradingJobPolls).toBe(1), { timeout: 4_000 });
     expect(await screen.findByText('AI đã hoàn tất chấm bài.', {}, { timeout: 4_000 })).toBeInTheDocument();
@@ -234,6 +242,21 @@ describe('React homework page parity', () => {
     expect(screen.getByLabelText('Điểm của Bình')).toHaveValue(64);
     expect(screen.getByLabelText('Nhận xét cho Bình')).toHaveValue('Bản nháp không thuộc kết quả thành công');
     expect(useHomeworkStore.getState().dirtyDraftIds).toEqual(new Set(['submission-2']));
+  }, 8_000);
+
+  it('AI-only batch fills drafts for all pending uploads without marking them', async () => {
+    const user = userEvent.setup(); renderPage(); await chooseClass(user);
+    await user.click(screen.getByRole('button', { name: 'AI chấm tất cả' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('để bạn duyệt trước khi gửi');
+    await user.click(within(dialog).getByRole('button', { name: 'AI chấm tất cả' }));
+    expect(captured.find((item) => item.path === '/api/v2/homework/jobs')?.body).toMatchObject({ kind: 'all_suggest', submissions: [{ id: 'submission-1' }, { id: 'submission-2' }] });
+    await waitFor(() => expect(screen.getByLabelText('Điểm của An')).toHaveValue(77), { timeout: 4_000 });
+    expect(screen.getByLabelText('Điểm của Bình')).toHaveValue(77);
+    expect(screen.getByLabelText('Nhận xét cho An')).toHaveValue('AI đề xuất sửa vòng lặp.');
+    expect(screen.getByRole('row', { name: /An/ })).toHaveTextContent('Chờ chấm');
+    expect(screen.getByRole('region', { name: 'Tiến độ AI chấm hàng loạt' })).toBeInTheDocument();
+    expect(captured.some((item) => item.path === '/api/v2/homework/mark' || item.path === '/api/v2/homework/batch-mark')).toBe(false);
   }, 8_000);
 
   it('mark-all uses every pending upload regardless of lesson filter, reports partial success, and retains pending status', async () => {
@@ -279,7 +302,7 @@ describe('React homework page parity', () => {
     expect(captured.some((item) => item.path === '/api/v2/homework/mark')).toBe(false);
     expect(within(screen.getByRole('region', { name: 'Hàng đợi AI chấm' })).getByText('Chấm & gửi')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Tiến độ AI chấm hàng loạt' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'AI Chấm tất cả' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'AI chấm và gửi tất cả' })).toBeEnabled();
   }, 8_000);
 
   it('aborts and ignores a delayed manual mark after switching classes', async () => {
@@ -312,7 +335,7 @@ describe('React homework page parity', () => {
   it('aborts and ignores delayed job creation after switching classes', async () => {
     const delayed = delayResponse('/api/v2/homework/jobs');
     const user = userEvent.setup(); renderPage(); await chooseClass(user);
-    await user.click(screen.getByRole('button', { name: 'AI Chấm tất cả' }));
+    await user.click(screen.getByRole('button', { name: 'AI chấm tất cả' }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'AI chấm tất cả' }));
     await waitFor(() => expect(captured.some((item) => item.path === '/api/v2/homework/jobs')).toBe(true));
     await user.selectOptions(screen.getByLabelText('Lớp'), 'class-2');
@@ -344,7 +367,8 @@ describe('React homework page parity', () => {
     expect(within(dock).getByRole('button', { name: /Hủy job/ })).toBeInTheDocument();
     const queue = screen.getByRole('region', { name: 'Hàng đợi AI chấm' });
     expect(within(queue).getByText('Chưa có lượt AI chấm từng bài nào trong 24 giờ qua.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'AI Chấm tất cả' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'AI chấm tất cả' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'AI chấm và gửi tất cả' })).toBeDisabled();
     expect(within(screen.getByRole('row', { name: /An/ })).getByRole('button', { name: 'AI chấm bài của An' })).toBeDisabled();
     const history = screen.getByRole('region', { name: 'Lịch sử điểm' });
     expect(within(history).getByText('Chi')).toBeInTheDocument();

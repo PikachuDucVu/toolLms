@@ -1,4 +1,4 @@
-import type { GradingJobItem, GradingJobListResponse, GradingJobWithItems, HomeworkStudent, HomeworkSubmission } from '@tool-lms/contracts';
+import { isGradingSuggestionKind, type GradingJobItem, type GradingJobListResponse, type GradingJobWithItems, type HomeworkStudent, type HomeworkSubmission } from '@tool-lms/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef } from 'react';
 import { useToast } from '../../components/ui/Toast';
@@ -12,9 +12,8 @@ export function isActiveJob(entry: GradingJobWithItems): boolean {
   return entry.job.status === 'queued' || entry.job.status === 'running';
 }
 
-/** 'Chấm tất cả' / 'Chấm đã chọn' jobs: shown in the floating batch dock, never mixed with per-row AI. */
 export function isBatchJob(entry: GradingJobWithItems): boolean {
-  return entry.job.kind === 'all' || entry.job.kind === 'selected';
+  return !isRowJob(entry);
 }
 
 /** Per-row AI clicks: a suggestion ('single') or grade-and-send ('single_submit'). */
@@ -22,9 +21,8 @@ export function isRowJob(entry: GradingJobWithItems): boolean {
   return entry.job.kind === 'single' || entry.job.kind === 'single_submit';
 }
 
-/** Every kind except a plain suggestion writes the score to the LMS. */
 export function marksOnLms(entry: GradingJobWithItems): boolean {
-  return entry.job.kind !== 'single';
+  return !isGradingSuggestionKind(entry.job.kind);
 }
 
 export function isPendingItem(item: GradingJobItem): boolean {
@@ -34,7 +32,7 @@ export function isPendingItem(item: GradingJobItem): boolean {
 /**
  * The server is the source of truth for the AI queue, so it survives reloads and navigation:
  * this polls the class's recent jobs, marks rows that are still in flight, and copies finished
- * per-row suggestions into the drafts once (the teacher still reviews and sends them).
+ * suggestions into the drafts once for the teacher to review.
  */
 export function useHomeworkQueue({ enabled, classId, submissions, students, homeworkReady }: {
   enabled: boolean;
@@ -83,31 +81,33 @@ export function useHomeworkQueue({ enabled, classId, submissions, students, home
     const restoring = !primed.current;
     primed.current = true;
     const byId = new Map(submissions.map((submission) => [submission.id, submission]));
-    const latest = new Map<string, GradingJobItem>();
+    const latest = new Map<string, { item: GradingJobItem; rowJob: boolean }>();
     const failures: GradingJobItem[] = [];
     const sent: GradingJobItem[] = [];
     for (const entry of jobs) {
-      if (!isRowJob(entry)) continue;
+      const rowJob = isRowJob(entry);
+      const suggestion = isGradingSuggestionKind(entry.job.kind);
+      if (!suggestion && !rowJob) continue;
       for (const item of entry.items) {
-        if (handledItems.current.has(item.id) || isPendingItem(item)) continue;
-        handledItems.current.add(item.id);
-        if (item.status === 'failed') { failures.push(item); continue; }
+        const revision = `${item.id}:${item.updatedAt}`;
+        if (handledItems.current.has(revision) || isPendingItem(item)) continue;
+        handledItems.current.add(revision);
+        if (item.status === 'failed' && rowJob) failures.push(item);
         if (item.status !== 'completed' || item.score == null) continue;
-        // Grade-and-send rows are already on the LMS; the homework refetch brings the score in.
-        if (entry.job.kind === 'single_submit') { sent.push(item); continue; }
+        if (!suggestion) { sent.push(item); continue; }
         const current = latest.get(item.submissionId);
-        if (!current || current.updatedAt < item.updatedAt) latest.set(item.submissionId, item);
+        if (!current || current.item.updatedAt < item.updatedAt) latest.set(item.submissionId, { item, rowJob });
       }
     }
     const store = useHomeworkStore.getState();
     let applied = 0;
-    for (const item of latest.values()) {
+    for (const { item, rowJob } of latest.values()) {
       const submission = byId.get(item.submissionId);
       if (!submission || submission.status !== 'SUBMITTED') continue;
       store.setScoreDraft(item.submissionId, String(item.score));
       store.setNoteDraft(item.submissionId, item.note || '');
       applied++;
-      if (!restoring) toast.show(`AI đề xuất ${item.score} điểm cho ${studentById(students, submission.studentUid)?.displayName || 'học sinh'}. Kiểm tra rồi bấm "Gửi".`, 'info');
+      if (!restoring && rowJob) toast.show(`AI đề xuất ${item.score} điểm cho ${studentById(students, submission.studentUid)?.displayName || 'học sinh'}. Kiểm tra rồi bấm "Gửi".`, 'info');
     }
     if (restoring && applied) toast.show(`Đã khôi phục ${applied} đề xuất AI chưa gửi.`, 'info');
     if (sent.length && classId && !restoring) {

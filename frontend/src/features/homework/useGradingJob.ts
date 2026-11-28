@@ -1,3 +1,4 @@
+import type { GradingJobResponse } from '@tool-lms/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
 import { getGradingJob } from './api';
@@ -7,7 +8,7 @@ import { useHomeworkStore } from './store';
 
 const POLL_INTERVAL_MS = 3_000;
 
-export function useGradingJob(onTerminal: (classId: string, status: 'completed' | 'cancelled') => void) {
+export function useGradingJob(onTerminal: (result: GradingJobResponse['data']) => void) {
   const jobId = useHomeworkStore((state) => state.activeJobId);
   const classId = useHomeworkStore((state) => state.classId);
   const queryClient = useQueryClient();
@@ -35,9 +36,9 @@ export function useGradingJob(onTerminal: (classId: string, status: 'completed' 
         });
         if (!isCurrent()) return;
         setPollError(null);
-        const status = response.data.job.status;
-        if (status === 'completed' || status === 'cancelled') {
-          onTerminal(response.data.job.classId, status);
+        const job = response.data.job;
+        if (job.status === 'completed' || job.status === 'cancelled') {
+          onTerminal(response.data);
           return;
         }
         schedule();

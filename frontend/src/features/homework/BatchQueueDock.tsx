@@ -2,6 +2,7 @@ import type { GradingJobWithItems, HomeworkLesson, HomeworkStudent } from '@tool
 import { ChevronDown, ChevronUp, Layers } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { formatTime, itemRank, QueueItem, queueItemLabel, type QueueItemLabel } from './HomeworkSidebar';
+import { batchTitle } from './selectors';
 import { isActiveJob, isBatchJob } from './useHomeworkQueue';
 
 /**
@@ -52,8 +53,4 @@ function BatchCard({ entry, slot, label, collapsed }: { entry: GradingJobWithIte
     <div className="progress-track size-sm" aria-label={`Tiến độ ${percent}%`}><span style={{ width: `${percent}%` }} /></div>
     {list}
   </div>;
-}
-
-export function batchTitle(kind: GradingJobWithItems['job']['kind'] | undefined): string {
-  return kind === 'selected' ? 'AI chấm đã chọn' : 'AI chấm tất cả';
 }

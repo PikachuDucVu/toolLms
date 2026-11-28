@@ -1,3 +1,4 @@
+import type { GradingJobResponse } from '@tool-lms/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,11 +10,11 @@ const scope = { classId: 'class-1', submissions: [], students: [], lessons: [], 
 const response = (status: 'running' | 'completed' | 'cancelled', failedItems = 0) => new Response(JSON.stringify({ success: true, data: { job: { id: 'job-1', classId: 'class-1', status, totalItems: 2, completedItems: status === 'completed' ? 2 - failedItems : 0, failedItems, createdAt: 'now', updatedAt: 'now', cancelledAt: status === 'cancelled' ? 'now' : null }, items: [] }, requestId: 'job-request' }), { headers: { 'content-type': 'application/json' } });
 
 const noopTerminal = () => undefined;
-function Harness({ onTerminal }: { onTerminal?: (classId: string, status: 'completed' | 'cancelled') => void }) {
+function Harness({ onTerminal }: { onTerminal?: (result: GradingJobResponse['data']) => void }) {
   const job = useGradingJob(onTerminal || noopTerminal);
   return <div>{job.data?.data.job.status || 'waiting'}</div>;
 }
-function renderHookHarness(onTerminal?: (classId: string, status: 'completed' | 'cancelled') => void) {
+function renderHookHarness(onTerminal?: (result: GradingJobResponse['data']) => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(<QueryClientProvider client={client}><Harness onTerminal={onTerminal} /></QueryClientProvider>);
   return Object.assign(view, { client });
@@ -61,7 +62,7 @@ describe('grading job polling', () => {
 
     await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
     expect(onTerminal).toHaveBeenCalledOnce();
-    expect(onTerminal).toHaveBeenCalledWith('class-1', 'completed');
+    expect(onTerminal).toHaveBeenCalledWith(expect.objectContaining({ job: expect.objectContaining({ classId: 'class-1', status: 'completed', failedItems: 1 }) }));
     await act(async () => { await vi.advanceTimersByTimeAsync(9_000); });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

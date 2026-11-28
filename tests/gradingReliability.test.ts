@@ -395,9 +395,9 @@ describe('grading consumer transition observability', () => {
     expect(state.state.scoreLog[0]).toEqual(expect.arrayContaining(['teacher@example.com', 'class-1', 'submission-queue', 'Student', 'Lesson', 90, 'Tốt', 'ai_job', 'job-queue']));
   });
 
-  it('stores a per-row suggestion without marking the LMS or writing score history', async () => {
+  it.each(['single', 'all_suggest'])('stores %s suggestions without marking the LMS or writing score history', async (kind) => {
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const state = consumerEnv('queued', 'queued', { kind: 'single', ownerEmail: 'teacher@example.com' });
+    const state = consumerEnv('queued', 'queued', { kind, ownerEmail: 'teacher@example.com' });
     let lmsCalls = 0;
     mockGradingFetch(() => { lmsCalls++; });
     await processGradingMessage(state.env, message);
