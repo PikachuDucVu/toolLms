@@ -32,7 +32,7 @@ describe('checkpoint review rows', () => {
 
   it('computes the score readout from typed inputs', () => {
     const [row] = buildCheckpointReviewRows([students[0]], state({ a: draft({ theoryInput: '4', practiceInput: '5' }) }));
-    expect(row.averageText).toBe('4.5');
+    expect(row.averageText).toBe('4.8');
     expect(row.rank).toBe('A');
     expect(row.hasScore).toBe(true);
   });

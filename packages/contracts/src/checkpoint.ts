@@ -14,6 +14,14 @@ export const CheckpointScoreSchema = z.number().finite().min(0).max(5).refine(
   { message: 'Checkpoint scores must use 0.5 increments' },
 );
 
+/** Every ability criterion (KIẾN THỨC, KỸ NĂNG, THÁI ĐỘ) is submitted with full marks. */
+export const CHECKPOINT_ABILITY_SCORE = 5;
+
+/** LMS checkpoint total: the average of the three ability groups, theory and practice. */
+export function checkpointTotalScore(theoryScore: number, practiceScore: number): number {
+  return Math.round(((CHECKPOINT_ABILITY_SCORE * 3 + theoryScore + practiceScore) / 5) * 10) / 10;
+}
+
 export const CheckpointScoreInputSchema = z.discriminatedUnion('strategy', [
   z.object({ strategy: z.literal('auto') }),
   z.object({

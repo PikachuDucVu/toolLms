@@ -1,4 +1,4 @@
-import { CheckpointStatusResultSchema } from "@tool-lms/contracts";
+import { CHECKPOINT_ABILITY_SCORE, CheckpointStatusResultSchema, checkpointTotalScore } from "@tool-lms/contracts";
 import type {
   CheckpointBranch,
   CheckpointNumber,
@@ -36,18 +36,25 @@ const CHECKPOINT_QUESTION_IDS = [
 ] as const;
 
 const CHECKPOINT_RATE_AREAS = [
-  { grade: 5, content: "- Học viên chủ động liên hệ giáo viên tìm thêm nguồn/ sách để ôn tập và học kiến thức mới tại nhà ngoài những tài liệu đã được cung cấp mà không cần yêu cầu từ giáo viên", commentAreaId: "665e7d33181e0e47f6c63768", type: "RATE", courseProcessCheckpointEvaluationId: "66c866a56ae1a9fab6399329", courseProcessCheckpointEvaluationTitle: "KIẾN THỨC" },
-  { grade: 5, content: "- Ngoài việc nắm vững các kiến thức được giảng dạy, học viên còn có sự chủ động, đặt câu hỏi mở rộng trực tiếp tại lớp từ những kiến thức vừa được cung cấp", commentAreaId: "668d69d8e71f90e7630ce16c", type: "RATE", courseProcessCheckpointEvaluationId: "66c866a56ae1a9fab6399329", courseProcessCheckpointEvaluationTitle: "KIẾN THỨC" },
-  { grade: 5, content: "- Học viên phản biện và phân tích các giải pháp một cách sâu rộng, biết thử đi thử lại nhiều lần đến khi ra kết quả từ đó Học viên có thể tổng quát cho nhiều vấn đề tương tự sau này\n- Học viên đưa sản phẩm cá nhân go live và có tiếp nhận người dùng thật", commentAreaId: "668e0f48e71f90e7630d2db6", type: "RATE", courseProcessCheckpointEvaluationId: "66c866a56ae1a9fab639932a", courseProcessCheckpointEvaluationTitle: "KỸ NĂNG" },
-  { grade: 5, content: "- Học viên trình bày ý kiến rõ ràng, chủ động hỏi khi gặp vấn đề, thuyết trình trước lớp mạch lạc, rõ ràng\n- Học viên nhìn nhận được những ưu - nhược điểm của bản thân sau khi nhận đánh giá từ giáo viên, bạn bè", commentAreaId: "668e2e7de71f90e7630d4316", type: "RATE", courseProcessCheckpointEvaluationId: "66c866a56ae1a9fab639932a", courseProcessCheckpointEvaluationTitle: "KỸ NĂNG" },
-  { grade: 5, content: "- Tốc độ sử dụng chuột/bàn phím rất thành thạo, có thể sử dụng gõ phím bằng 2 tay không cần nhìn phím.\n- Học viên tận dụng tối ưu các phần mềm máy tính, sử dụng các công cụ hỗ trợ xây dựng sơ đồ tư duy, công cụ quản lý tiến độ dự án, công cụ xây dựng sơ đồ thuật toán", commentAreaId: "668e2ce1e71f90e7630d406f", type: "RATE", courseProcessCheckpointEvaluationId: "66c866a56ae1a9fab639932a", courseProcessCheckpointEvaluationTitle: "KỸ NĂNG" },
-  { grade: 5, content: "- Học viên thành thạo trong việc sử dụng ngôn ngữ lập trình\n- Học viên có thể tự xây dựng mô hình/sơ đồ tư duy tuần tự các bước lập trình cho dự án cá nhân của mình mà không cần sự hỗ trợ từ Giáo viên", commentAreaId: "668d6a25e71f90e7630ce187", type: "RATE", courseProcessCheckpointEvaluationId: "66c866a56ae1a9fab639932a", courseProcessCheckpointEvaluationTitle: "KỸ NĂNG" },
-  { grade: 5, content: "- Học viên chủ động trong việc phát hiện ra những ý tưởng sáng tạo cho các tính năng của sản phẩm dựa trên những kiến thức vừa được học và đặt câu hỏi với Giáo viên.\n- Học viên tự mình thiết kế trò chơi, câu chuyện hoặc dự án hoàn toàn mới, có khả năng thu hút sự chú ý và hứng thú của người khác, hoặc tạo ra một trào lưu trong cộng đồng", commentAreaId: "668d6a69e71f90e7630ce198", type: "RATE", courseProcessCheckpointEvaluationId: "66c866a56ae1a9fab639932a", courseProcessCheckpointEvaluationTitle: "KỸ NĂNG" },
-  { grade: 5, content: "- Học viên tập trung lắng nghe bài giảng, tự giác học tập, mentor hầu như không phải nhắc nhở con, hiệu quả buổi học cao\n- Học viên tuân thủ tuyệt đối các quy tắc trong lớp học, luôn có mặt đúng giờ, lễ phép khi giao tiếp với giáo viên", commentAreaId: "668e2eaee71f90e7630d434f", type: "RATE", courseProcessCheckpointEvaluationId: "66c866a56ae1a9fab639932b", courseProcessCheckpointEvaluationTitle: "THÁI ĐỘ" },
-  { grade: 5, content: "- Học viên chủ động tìm kiếm thêm các bài tập, dự án để luyện tập và đặt các câu hỏi luyện tập với giáo viên", commentAreaId: "668e2f5be71f90e7630d44c1", type: "RATE", courseProcessCheckpointEvaluationId: "66c866a56ae1a9fab639932b", courseProcessCheckpointEvaluationTitle: "THÁI ĐỘ" },
+  { grade: CHECKPOINT_ABILITY_SCORE, content: "- Học viên chủ động liên hệ giáo viên tìm thêm nguồn/ sách để ôn tập và học kiến thức mới tại nhà ngoài những tài liệu đã được cung cấp mà không cần yêu cầu từ giáo viên", commentAreaId: "665e7d33181e0e47f6c63768", demoQuestions: [], type: "RATE" },
+  { grade: CHECKPOINT_ABILITY_SCORE, content: "- Ngoài việc nắm vững các kiến thức được giảng dạy, học viên còn có sự chủ động, đặt câu hỏi mở rộng trực tiếp tại lớp từ những kiến thức vừa được cung cấp", commentAreaId: "668d69d8e71f90e7630ce16c", demoQuestions: [], type: "RATE" },
+  { grade: CHECKPOINT_ABILITY_SCORE, content: "- Học viên phản biện và phân tích các giải pháp một cách sâu rộng, biết thử đi thử lại nhiều lần đến khi ra kết quả từ đó Học viên có thể tổng quát cho nhiều vấn đề tương tự sau này\n- Học viên đưa sản phẩm cá nhân go live và có tiếp nhận người dùng thật", commentAreaId: "668e0f48e71f90e7630d2db6", demoQuestions: [], type: "RATE" },
+  { grade: CHECKPOINT_ABILITY_SCORE, content: "- Học viên trình bày ý kiến rõ ràng, chủ động hỏi khi gặp vấn đề, thuyết trình trước lớp mạch lạc, rõ ràng\n- Học viên nhìn nhận được những ưu - nhược điểm của bản thân sau khi nhận đánh giá từ giáo viên, bạn bè", commentAreaId: "668e2e7de71f90e7630d4316", demoQuestions: [], type: "RATE" },
+  { grade: CHECKPOINT_ABILITY_SCORE, content: "- Tốc độ sử dụng chuột/bàn phím rất thành thạo, có thể sử dụng gõ phím bằng 2 tay không cần nhìn phím.\n- Học viên tận dụng tối ưu các phần mềm máy tính, sử dụng các công cụ hỗ trợ xây dựng sơ đồ tư duy, công cụ quản lý tiến độ dự án, công cụ xây dựng sơ đồ thuật toán", commentAreaId: "668e2ce1e71f90e7630d406f", demoQuestions: [], type: "RATE" },
+  { grade: CHECKPOINT_ABILITY_SCORE, content: "- Học viên thành thạo trong việc sử dụng ngôn ngữ lập trình\n- Học viên có thể tự xây dựng mô hình/sơ đồ tư duy tuần tự các bước lập trình cho dự án cá nhân của mình mà không cần sự hỗ trợ từ Giáo viên", commentAreaId: "668d6a25e71f90e7630ce187", demoQuestions: [], type: "RATE" },
+  { grade: CHECKPOINT_ABILITY_SCORE, content: "- Học viên chủ động trong việc phát hiện ra những ý tưởng sáng tạo cho các tính năng của sản phẩm dựa trên những kiến thức vừa được học và đặt câu hỏi với Giáo viên.\n- Học viên tự mình thiết kế trò chơi, câu chuyện hoặc dự án hoàn toàn mới, có khả năng thu hút sự chú ý và hứng thú của người khác, hoặc tạo ra một trào lưu trong cộng đồng", commentAreaId: "668d6a69e71f90e7630ce198", demoQuestions: [], type: "RATE" },
+  { grade: CHECKPOINT_ABILITY_SCORE, content: "- Học viên tập trung lắng nghe bài giảng, tự giác học tập, mentor hầu như không phải nhắc nhở con, hiệu quả buổi học cao\n- Học viên tuân thủ tuyệt đối các quy tắc trong lớp học, luôn có mặt đúng giờ, lễ phép khi giao tiếp với giáo viên", commentAreaId: "668e2eaee71f90e7630d434f", demoQuestions: [], type: "RATE" },
+  { grade: CHECKPOINT_ABILITY_SCORE, content: "- Học viên chủ động tìm kiếm thêm các bài tập, dự án để luyện tập và đặt các câu hỏi luyện tập với giáo viên", commentAreaId: "668e2f5be71f90e7630d44c1", demoQuestions: [], type: "RATE" },
 ] as const;
 
-const SURVEY_AREA = { grade: 0, content: "Chúng tôi rất cảm ơn Quý phụ huynh đã tin tưởng và lựa chọn đăng ký học cho con tại Học viện công nghệ MindX. Để nâng cao chất lượng đào tạo và dịch vụ, xin Quý phụ huynh dành chút thời gian để hoàn thành khảo sát dưới đây.\nhttps://forms.office.com/r/aD9aPGAw2A", commentAreaId: "670777c055bde44038509a1b", type: "RATE" } as const;
+const SURVEY_AREA = { grade: 0, content: "Chúng tôi rất cảm ơn Quý phụ huynh đã tin tưởng và lựa chọn đăng ký học cho con tại Học viện công nghệ MindX. Để nâng cao chất lượng đào tạo và dịch vụ, xin Quý phụ huynh dành chút thời gian để hoàn thành khảo sát dưới đây.\nhttps://forms.office.com/r/aD9aPGAw2A", commentAreaId: "670777c055bde44038509a1b", demoQuestions: [], type: "RATE" } as const;
+
+/** Grouping and order the LMS uses in the "Điểm năng lực" section (differs from the byAreas order). */
+const CHECKPOINT_ABILITY_GROUPS = [
+  { title: "KIẾN THỨC", areaIds: ["668d69d8e71f90e7630ce16c", "665e7d33181e0e47f6c63768"] },
+  { title: "KỸ NĂNG", areaIds: ["668e2e7de71f90e7630d4316", "668e2ce1e71f90e7630d406f", "668e0f48e71f90e7630d2db6", "668d6a69e71f90e7630ce198", "668d6a25e71f90e7630ce187"] },
+  { title: "THÁI ĐỘ", areaIds: ["668e2f5be71f90e7630d44c1", "668e2eaee71f90e7630d434f"] },
+] as const;
 const CONTENT_AREA_ID = "67b54307f79c7bc326e017ff";
 const CHECKPOINT_AREA_ID = "668e2f99e71f90e7630d4593";
 
@@ -93,6 +100,19 @@ function scoreOnlyComment(attendance: StudentAttendance, requested?: string): st
   return existing || requested || "<p>Học sinh hoàn thành bài kiểm tra checkpoint.</p>";
 }
 
+/** Mirrors the HTML the LMS itself generates, including its `className` attributes. */
+function buildCheckpointAbilityHtml(): string {
+  const contentByAreaId = new Map<string, string>(CHECKPOINT_RATE_AREAS.map((area) => [area.commentAreaId, area.content]));
+  const groups = CHECKPOINT_ABILITY_GROUPS.map(({ title, areaIds }) => {
+    const areas = areaIds.map((areaId) => {
+      const items = (contentByAreaId.get(areaId) || "").split("\n").map((line) => `<li data-list='bullet' className='ql-indent-2'>\n                      <span className='ql-ui'></span>${line.replace(/^- /, "")}</li>`).join("");
+      return `<ul><span style="color:rgb(0, 0, 0)">${items}</span></ul>`;
+    }).join("");
+    return `<li data-list="bullet" style="list-style-type:circle"><span class="ql-ui"></span><strong style="color:rgb(226, 80, 65)"></strong><strong style="color:rgb(0, 0, 0)">${title}: </strong>${areas}</li>`;
+  }).join("");
+  return `<p><strong style="color:rgb(0, 0, 0)">Điểm năng lực: </strong><strong style="color:rgb(226, 80, 65)">${CHECKPOINT_ABILITY_SCORE} điểm</strong></p><ul>${groups}</ul>`;
+}
+
 export function buildCheckpointPayload(input: {
   classDetail: ClassDetail;
   slot: Slot;
@@ -106,19 +126,21 @@ export function buildCheckpointPayload(input: {
   const numCorrect = Math.max(0, Math.min(10, Math.floor(theoryScore / 0.5)));
   const results = shuffleCheckpointResults(Array(numCorrect).fill(true).concat(Array(10 - numCorrect).fill(false)), rng);
   const checkpointQuestions = results.map((correct, index) => ({ title: `${index + 1}. `, result: correct, score: correct ? 0.5 : 0, id: CHECKPOINT_QUESTION_IDS[index] }));
-  const totalScore = Math.round(((theoryScore + practiceScore) / 2) * 10) / 10;
+  const totalScore = checkpointTotalScore(theoryScore, practiceScore);
   const rank = checkpointRank(totalScore);
   const comment = input.request.mode === "score_only" ? scoreOnlyComment(input.attendance, input.request.comment) : input.request.comment;
-  const contentArea = { content: comment || "<p>Học sinh hoàn thành bài kiểm tra tốt.</p>", commentAreaId: CONTENT_AREA_ID, type: "CONTENT" };
+  const contentArea = { grade: 0, content: comment || "<p>Học sinh hoàn thành bài kiểm tra tốt.</p>", commentAreaId: CONTENT_AREA_ID, demoQuestions: [], type: "CONTENT" };
   const checkpointArea = {
+    grade: 0,
     checkpoint: { practiceScore, checkpointScore: theoryScore, checkpointQuestions },
     content: `Điểm thực hành: ${practiceScore}\n    <p>Điểm trắc nghiệm: ${theoryScore}</p>`,
     commentAreaId: CHECKPOINT_AREA_ID,
+    demoQuestions: [],
     type: "CHECKPOINT",
   };
   const byAreas = [...CHECKPOINT_RATE_AREAS, SURVEY_AREA, contentArea, checkpointArea];
   const theoryItems = checkpointQuestions.map((question) => `<li data-list="bullet"><span class="ql-ui"></span><span style="color:rgb(0, 0, 0)">${question.title}: ${question.result ? "0.5 điểm" : "0 điểm"}</span></li>`).join("");
-  const fullContent = `<div style="list-style-type:circle"><p><strong style="color:rgb(0, 0, 0)">Điểm lý thuyết</strong><span style="color:rgb(0, 0, 0)">: </span><strong style="color:rgb(226, 80, 65)">${theoryScore} điểm</strong></p><ul>${theoryItems}</ul><p><strong style="color:rgb(0, 0, 0)">Điểm thực hành</strong><span style="color:rgb(0, 0, 0)">: </span><strong style="color:rgb(226, 80, 65)">${practiceScore} điểm</strong></p></div>`;
+  const fullContent = `<div style="list-style-type:circle"><p><strong style="color:rgb(0, 0, 0)">Điểm lý thuyết</strong><span style="color:rgb(0, 0, 0)">: </span><strong style="color:rgb(226, 80, 65)">${theoryScore} điểm</strong></p><ul>${theoryItems}</ul><p><strong style="color:rgb(0, 0, 0)">Điểm thực hành</strong><span style="color:rgb(0, 0, 0)">: </span><strong style="color:rgb(226, 80, 65)">${practiceScore} điểm</strong></p>${buildCheckpointAbilityHtml()}</div>`;
   return {
     payload: {
       slotId: input.slot.id, classSiteId: input.classSiteId, sessionNumber: input.sessionNumber,

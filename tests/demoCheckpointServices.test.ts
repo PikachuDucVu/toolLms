@@ -144,7 +144,7 @@ describe("Phase 9A Checkpoint golden builders", () => {
     const built = checkpointBuild({ strategy: "explicit", theoryScore: 4.5, practiceScore: 4 });
     const payload = built.payload as any;
     const checkpointArea = payload.studentComment.byAreas.at(-1);
-    expect(built).toMatchObject({ theoryScore: 4.5, practiceScore: 4, totalScore: 4.3, rank: "B" });
+    expect(built).toMatchObject({ theoryScore: 4.5, practiceScore: 4, totalScore: 4.7, rank: "A" });
     expect(checkpointArea.checkpoint.checkpointQuestions.map((q: any) => q.id)).toEqual([
       "668e2f99e71f90e7630d4594", "668e2f99e71f90e7630d4595", "668e2f99e71f90e7630d4596", "668e2f99e71f90e7630d4597", "668e2f99e71f90e7630d4598",
       "668e2f99e71f90e7630d4599", "668e2f99e71f90e7630d459a", "668e2f99e71f90e7630d459b", "668e2f99e71f90e7630d459c", "668e2f99e71f90e7630d459d",
@@ -153,17 +153,25 @@ describe("Phase 9A Checkpoint golden builders", () => {
     expect(checkpointArea.checkpoint.checkpointQuestions.filter((q: any) => q.result)).toHaveLength(9);
     expect(payload.studentComment.byAreas.map((area: any) => area.type)).toEqual(["RATE", "RATE", "RATE", "RATE", "RATE", "RATE", "RATE", "RATE", "RATE", "RATE", "CONTENT", "CHECKPOINT"]);
     expect(payload.studentComment.byAreas[9].commentAreaId).toBe("670777c055bde44038509a1b");
-    expect(payload.studentComment.byAreas[10]).toEqual({ content: "<p>Nhận xét checkpoint</p>", commentAreaId: "67b54307f79c7bc326e017ff", type: "CONTENT" });
+    expect(payload.studentComment.byAreas[10]).toEqual({ grade: 0, content: "<p>Nhận xét checkpoint</p>", commentAreaId: "67b54307f79c7bc326e017ff", demoQuestions: [], type: "CONTENT" });
     expect(checkpointArea.content).toBe("Điểm thực hành: 4\n    <p>Điểm trắc nghiệm: 4.5</p>");
     expect(payload.studentComment.content).toContain('<li data-list="bullet"><span class="ql-ui"></span><span style="color:rgb(0, 0, 0)">1. : 0.5 điểm</span></li>');
     expect([4.5, 3.5, 2.5, 2.49].map(checkpointRank)).toEqual(["A", "B", "C", "D"]);
     expect(payload).toMatchSnapshot("Checkpoint explicit-score payload with seeded shuffle");
   });
 
+  it("averages ability, theory and practice like the LMS", () => {
+    const built = checkpointBuild({ strategy: "explicit", theoryScore: 4, practiceScore: 3 });
+    expect(built).toMatchObject({ totalScore: 4.4, rank: "B" });
+    expect(built.payload).toMatchObject({ totalScore: 4.4, rank: "B" });
+    expect(built.payload.studentComment.content).toContain("Điểm năng lực: ");
+    expect(checkpointBuild({ strategy: "explicit", theoryScore: 5, practiceScore: 5 }).totalScore).toBe(5);
+  });
+
   it("uses score-only fallback comment and auto scores when both inputs are blank", () => {
     const built = checkpointBuild({ strategy: "auto" }, "score_only");
     const payload = built.payload as any;
-    expect(built).toMatchObject({ theoryScore: 4, practiceScore: 4, totalScore: 4, rank: "B" });
+    expect(built).toMatchObject({ theoryScore: 4, practiceScore: 4, totalScore: 4.6, rank: "A" });
     expect(payload.studentComment.byAreas[10].content).toBe("<p>Học sinh hoàn thành bài kiểm tra checkpoint.</p>");
     expect(payload).toMatchSnapshot("Checkpoint both-blank auto-score payload");
   });
