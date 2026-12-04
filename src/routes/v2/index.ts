@@ -8,7 +8,7 @@ import { v2ConfigRoutes, v2ModelsRoutes } from './config';
 import { v2ClassesRoutes } from './classes';
 import { v2AssessmentsRoutes } from './assessments';
 import { v2ClassHomeworkRoutes, v2HomeworkRoutes } from './homework';
-import { v2CommentsRoutes, v2SlotCommentsRoutes } from './comments';
+import { v2CommentsRoutes, v2HomeworkAssignmentRoutes, v2SlotCommentsRoutes } from './comments';
 import { v2CheckpointClassRoutes, v2CheckpointRoutes, v2CheckpointSlotRoutes } from './checkpoints';
 import { v2DemoSlotRoutes } from './demos';
 import { v2SlotStudentWorkRoutes, v2ResourceRoutes } from './studentWorks';
@@ -36,6 +36,7 @@ v2Routes.route('/resources', v2ResourceRoutes);
 v2Routes.route('/comments', v2CommentsRoutes);
 v2Routes.route('/checkpoints', v2CheckpointRoutes);
 v2Routes.route('/homework', v2HomeworkRoutes);
+v2Routes.route('/homework-assignments', v2HomeworkAssignmentRoutes);
 
 v2Routes.notFound((c) => v2Error(c, 'NOT_FOUND', 'Không tìm thấy API.', 404));
 v2Routes.onError(async (error, c) => {

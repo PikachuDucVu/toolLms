@@ -1,4 +1,4 @@
-import type { ClassDetail, Slot, StudentAttendance, SubmitCommentRequest } from "@tool-lms/contracts";
+import { homeworkTextToHtml, type ClassDetail, type Slot, type StudentAttendance, type SubmitCommentRequest } from "@tool-lms/contracts";
 import { UPDATE_SLOT_COMMENT_QUERY } from "../constants/lmsQueries";
 import type { Env, LmsGraphqlResponse, SessionRecord } from "../types";
 import { fetchClassDetail } from "./classService";
@@ -176,6 +176,28 @@ export function buildSummaryPayload(input: {
   };
 }
 
+/** Slot-level "Bài tập về nhà" update, shaped like the payload the LMS UI sends. */
+export function buildHomeworkPayload(input: {
+  slotId: string;
+  classSiteId: string;
+  sessionNumber: number;
+  classId: string;
+  courseProcessId: string;
+  homeworkHtml: string;
+}): Record<string, unknown> {
+  return {
+    slotId: input.slotId,
+    classSiteId: input.classSiteId,
+    sessionNumber: input.sessionNumber,
+    homework: input.homeworkHtml,
+    classId: input.classId,
+    slotType: "Default",
+    totalScore: null,
+    rank: "",
+    courseProcessId: input.courseProcessId,
+  };
+}
+
 export async function updateSlotComment(
   client: Pick<LmsClient, "callApi">,
   session: SessionRecord,
@@ -202,6 +224,24 @@ export async function saveRegularSlotSummary(
     summary: input.summary,
   }));
   return { session: updatedSession, context: loaded.context };
+}
+
+export async function saveSlotHomework(
+  client: Pick<LmsClient, "callApi">,
+  session: SessionRecord,
+  input: { classId: string; slotId: string; homework: string },
+): Promise<{ session: SessionRecord; context: RegularSlotContext; homeworkHtml: string }> {
+  const loaded = await loadRegularSlotContext(client, session, input);
+  const homeworkHtml = homeworkTextToHtml(input.homework);
+  const updatedSession = await updateSlotComment(client, loaded.session, buildHomeworkPayload({
+    slotId: loaded.context.slot.id,
+    classSiteId: loaded.context.classSiteId,
+    sessionNumber: loaded.context.sessionNumber,
+    classId: loaded.context.classDetail.id,
+    courseProcessId: loaded.context.courseProcessId,
+    homeworkHtml,
+  }));
+  return { session: updatedSession, context: loaded.context, homeworkHtml };
 }
 
 export async function submitRegularComment(

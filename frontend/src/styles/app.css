@@ -3600,6 +3600,37 @@ html[data-theme="dark"] body::before {
   margin: 0 !important;
 }
 
+/* Homework pill + panel (Bài tập về nhà) */
+.session-context-card .slot-homework-card .topic-icon {
+  color: #7c3aed !important;
+}
+
+.session-context-card .slot-homework-card.is-empty .topic-text {
+  color: var(--text-muted, #64748b) !important;
+  font-style: italic !important;
+}
+
+.session-context-card .slot-homework-panel textarea {
+  min-height: 160px !important;
+  white-space: pre-wrap !important;
+}
+
+.session-context-card .slot-homework-heading {
+  display: flex !important;
+  align-items: baseline !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  flex-wrap: wrap !important;
+  margin-bottom: 6px !important;
+  font-size: 13px !important;
+  color: var(--text-heading, #0f172a) !important;
+}
+
+.session-context-card .slot-homework-heading span {
+  font-size: 11px !important;
+  color: var(--text-muted, #64748b) !important;
+}
+
 /* Dark Mode support */
 [data-theme="dark"] .session-context-card {
   background: var(--surface-card) !important;

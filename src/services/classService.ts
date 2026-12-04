@@ -267,6 +267,7 @@ function normalizeSlot(value: Record<string, unknown>) {
     index: integerValue(value.index) ?? 0,
     date: nullableString(value.date),
     summary: stringValue(value.summary),
+    homework: stringValue(value.homework),
     studentAttendance: Array.isArray(value.studentAttendance)
       ? value.studentAttendance.filter(isRecord).flatMap((attendance) => {
           const normalized = normalizeAttendance(attendance);

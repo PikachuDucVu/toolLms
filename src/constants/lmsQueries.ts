@@ -69,6 +69,7 @@ export const GET_CLASS_DETAIL_QUERY = `query GetClassById($id: ID!) {
       index
       date
       summary
+      homework
       studentAttendance {
         _id
         student { id fullName }

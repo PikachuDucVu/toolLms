@@ -1,8 +1,13 @@
 import {
   ClassDetailResponseSchema,
   ClassesResponseSchema,
+  HomeworkAssignmentResponseSchema,
+  SaveSlotHomeworkRequestSchema,
+  SaveSlotHomeworkResponseSchema,
   SaveSummaryRequestSchema,
   SaveSummaryResponseSchema,
+  type HomeworkBankCourseCode,
+  type SaveSlotHomeworkRequest,
   type SaveSummaryRequest,
 } from "@tool-lms/contracts";
 import { apiRequest } from "../../lib/apiClient";
@@ -20,6 +25,22 @@ export function saveSlotSummary(slotId: string, request: SaveSummaryRequest, sig
     method: "PUT",
     body: SaveSummaryRequestSchema.parse(request),
     schema: SaveSummaryResponseSchema,
+    signal,
+  });
+}
+
+export function getHomeworkAssignment(courseCode: HomeworkBankCourseCode, sessionNumber: number, signal?: AbortSignal) {
+  return apiRequest(`/api/v2/homework-assignments/${encodeURIComponent(courseCode)}/${sessionNumber}`, {
+    schema: HomeworkAssignmentResponseSchema,
+    signal,
+  });
+}
+
+export function saveSlotHomework(slotId: string, request: SaveSlotHomeworkRequest, signal?: AbortSignal) {
+  return apiRequest(`/api/v2/slots/${encodeURIComponent(slotId)}/homework`, {
+    method: "PUT",
+    body: SaveSlotHomeworkRequestSchema.parse(request),
+    schema: SaveSlotHomeworkResponseSchema,
     signal,
   });
 }

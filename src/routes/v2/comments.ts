@@ -2,6 +2,8 @@ import { Hono, type Context } from "hono";
 import {
   EntityIdSchema,
   GenerateCommentRequestSchema,
+  HomeworkBankCourseCodeSchema,
+  SaveSlotHomeworkRequestSchema,
   SaveSummaryRequestSchema,
   SubmitCommentRequestSchema,
 } from "@tool-lms/contracts";
@@ -16,9 +18,11 @@ import {
   CommentUpstreamError,
   loadRegularSlotContext,
   saveRegularSlotSummary,
+  saveSlotHomework,
   submitRegularComment,
 } from "../../services/commentSubmissionService";
 import { getConfig } from "../../services/configService";
+import { findHomeworkAssignment } from "../../services/homeworkAssignmentService";
 import { LmsClient } from "../../services/lmsClient";
 import { saveSession } from "../../services/sessionService";
 import { parseV2Json, requireV2Session, v2Error, v2Success } from "./helpers";
@@ -28,6 +32,18 @@ type V2Context = Context<V2Bindings>;
 
 export const v2CommentsRoutes = new Hono<V2Bindings>();
 export const v2SlotCommentsRoutes = new Hono<V2Bindings>();
+export const v2HomeworkAssignmentRoutes = new Hono<V2Bindings>();
+
+v2HomeworkAssignmentRoutes.get("/:courseCode/:sessionNumber", async (c) => {
+  const session = await requireV2Session(c);
+  if (session instanceof Response) return session;
+  const courseCode = HomeworkBankCourseCodeSchema.safeParse(c.req.param("courseCode"));
+  const sessionNumber = Number(c.req.param("sessionNumber"));
+  if (!courseCode.success || !Number.isInteger(sessionNumber) || sessionNumber < 1 || sessionNumber > 500) {
+    return v2Error(c, "VALIDATION_ERROR", "Mã khóa học hoặc số buổi không hợp lệ.", 422);
+  }
+  return v2Success(c, { assignment: await findHomeworkAssignment(c.env, courseCode.data, sessionNumber) });
+});
 
 v2CommentsRoutes.post("/generate", async (c) => {
   const session = await requireV2Session(c);
@@ -87,6 +103,23 @@ v2SlotCommentsRoutes.put("/:slotId/summary", async (c) => {
     const result = await saveRegularSlotSummary(new LmsClient(c.env), session, { ...body, slotId });
     await saveSession(c.env, result.session);
     return v2Success(c, { slotId: result.context.slot.id, summary: body.summary, saved: true as const });
+  } catch (error) {
+    return commentServiceError(c, error);
+  }
+});
+
+v2SlotCommentsRoutes.put("/:slotId/homework", async (c) => {
+  const session = await requireV2Session(c);
+  if (session instanceof Response) return session;
+  const slotId = pathId(c, "slotId");
+  if (slotId instanceof Response) return slotId;
+  const body = await parseV2Json(c, SaveSlotHomeworkRequestSchema);
+  if (body instanceof Response) return body;
+
+  try {
+    const result = await saveSlotHomework(new LmsClient(c.env), session, { ...body, slotId });
+    await saveSession(c.env, result.session);
+    return v2Success(c, { slotId: result.context.slot.id, homework: result.homeworkHtml, saved: true as const });
   } catch (error) {
     return commentServiceError(c, error);
   }

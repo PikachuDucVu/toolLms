@@ -151,6 +151,8 @@ export const SlotSchema = z.object({
   index: z.number().int(),
   date: z.string().nullable(),
   summary: z.string().max(30_000),
+  /** LMS "Bài tập về nhà" HTML for the session; absent in data cached before it was read. */
+  homework: z.string().max(200_000).optional(),
   studentAttendance: z.array(StudentAttendanceSchema).max(2_000),
 });
 export type Slot = z.infer<typeof SlotSchema>;

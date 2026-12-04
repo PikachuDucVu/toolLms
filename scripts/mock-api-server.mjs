@@ -441,6 +441,18 @@ route('PUT', /^\/api\/v2\/slots\/([^/]+)\/summary$/, ([slotId], body) => {
   if (found) found.slot.summary = body.summary;
   return { slotId, summary: body.summary, saved: true };
 });
+route('GET', /^\/api\/v2\/homework-assignments\/([A-Z]+)\/(\d+)$/, ([courseCode, session]) => ({
+  assignment: [5, 9, 14].includes(Number(session)) ? null : {
+    courseCode, sessionNumber: Number(session), title: `Bài tập buổi ${session}`,
+    practiceText: `ĐỀ BÀI 1:\nLập trình nhân vật di chuyển theo phím mũi tên (buổi ${session})\nHƯỚNG DẪN:\nBước 1: Dùng khối "khi bấm phím"\nBước 2: Thay đổi x, y của nhân vật\nĐỀ BÀI 2:\nThêm hiệu ứng âm thanh khi nhân vật chạm cạnh sân khấu`,
+  },
+}));
+route('PUT', /^\/api\/v2\/slots\/([^/]+)\/homework$/, ([slotId], body) => {
+  const html = body.homework.trim().split('\n').map((line) => (line.trim() ? `<p>${line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>` : '<p><br></p>')).join('');
+  const found = findSlot(slotId);
+  if (found) found.slot.homework = html;
+  return { slotId, homework: html, saved: true };
+});
 route('POST', /^\/api\/v2\/slots\/([^/]+)\/comments\/submit$/, ([slotId], body) => {
   const found = findSlot(slotId);
   const attendance = found?.slot.studentAttendance.find((s) => s.studentId === body.studentId);

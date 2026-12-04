@@ -9,6 +9,7 @@ import { useDemoStore } from "../demo/public/store";
 import { saveSlotSummary } from "./api";
 import { classDetailQuery } from "./queries";
 import { getSlotDisplayNumber, hasLegacyComment, sessionMode, stripHtml } from "./selectors";
+import { SlotHomeworkPanel, SlotHomeworkPill, useSlotHomework } from "./SlotHomework";
 
 export function getSlotStatus(slot: Slot | undefined, slotIdx: number) {
   if (!slot) return { state: "empty", color: "gray", label: "Chưa có dữ liệu" };
@@ -89,6 +90,7 @@ export function SessionSelector({
   const currentSlot = currentSlotIdx >= 0 && currentSlotIdx < slots.length ? slots[currentSlotIdx] : undefined;
 
   const mode = useMemo(() => sessionMode(currentSlot || null, value), [currentSlot, value]);
+  const homework = useSlotHomework(detail, currentSlot, currentSlot ? getSlotDisplayNumber(currentSlot, currentSlotIdx) : null);
 
   const activeDraft = useMemo(() => {
     if (mode === "demo") return demoSummaryDraft;
@@ -297,6 +299,8 @@ export function SessionSelector({
             )}
           </div>
 
+          <SlotHomeworkPill state={homework} disabled={disabled} />
+
           <div className="slot-status-legend" aria-label="Chú thích màu buổi học">
             <span className="slot-legend-item">
               <span className="slot-status-dot green" aria-hidden="true" />
@@ -397,6 +401,8 @@ export function SessionSelector({
           </div>
         </div>
       )}
+
+      <SlotHomeworkPanel state={homework} />
     </div>
   );
 }
